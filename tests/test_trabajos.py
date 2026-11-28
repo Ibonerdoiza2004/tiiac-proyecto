@@ -731,6 +731,35 @@ def test_al_cancelar_si_el_usuario_cancelo_antes_de_cerrar(monkeypatch) -> None:
     assert al_cancelar.llamadas == [("cancelado", False)]
 
 
+@pytest.mark.parametrize("en_cola", [False, True])
+def test_cerrar_espera_a_los_al_cancelar_que_faltan(en_cola) -> None:
+    """Regresión: cancelar y apagar en seguida dejaba a medias un al_cancelar lento (su
+    hilo muere con el proceso de la API, y cerrar no lo esperaba)."""
+    gestor = GestorTrabajos(1)
+    acabados = []
+
+    def lento() -> None:
+        time.sleep(1.0)
+        acabados.append(True)
+
+    ocupado = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden",
+                           al_cancelar=None if en_cola else lento)
+    esperar_hasta(lambda: len(gestor.historial(ocupado["id"])) >= 2)
+    if en_cola:
+        trabajo = gestor.crear("entrenamiento", "tareas_app:sumar", {"numeros": [1]},
+                               al_cancelar=lento)
+        hilo = threading.Thread(target=gestor.cancelar, args=(trabajo["id"],))
+        hilo.start()  # cancelar lo llama en su propio hilo, como una petición HTTP
+        esperar_hasta(lambda: gestor.obtener(trabajo["id"])["estado"] == "cancelado")
+    else:
+        gestor.cancelar(ocupado["id"])
+        gestor.esperar(ocupado["id"], LIMITE)
+    gestor.cerrar()
+    assert acabados == [True]
+    if en_cola:
+        hilo.join()
+
+
 def test_un_al_cancelar_que_falla_no_rompe_el_gestor(crear_gestor) -> None:
     gestor = crear_gestor(1)
 

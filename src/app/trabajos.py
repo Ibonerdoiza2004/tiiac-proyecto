@@ -307,6 +307,9 @@ class GestorTrabajos:
         self._cola: deque[str] = deque()
         self._observadores: list[Observador] = []
         self._cerrado = False
+        # al_cancelar que ya tocan (el trabajo ha terminado) y aún no han acabado: cerrar
+        # los espera, porque los hilos que los llaman mueren con el proceso de la API.
+        self._al_cancelar_pendientes = 0
         # Los eventos se encolan con el cerrojo tomado (así quedan en el orden en que
         # ocurren) y los reparte un solo hilo, sin el cerrojo.
         self._eventos: queue.SimpleQueue[tuple[str, Evento] | None] = queue.SimpleQueue()
@@ -707,6 +710,7 @@ class GestorTrabajos:
                     "ejemplo por falta de memoria)")
             trabajo.terminado = time.time()
             trabajo.ordenes.put(None)  # el hilo de órdenes termina
+            self._apuntar_al_cancelar(trabajo)
             self._encolar_estado(trabajo)
             if not self._cerrado:
                 self._lanzar_pendientes()
@@ -814,6 +818,7 @@ class GestorTrabajos:
                 self._cola.remove(trabajo.id)
                 trabajo.estado = EstadoTrabajo.CANCELADO
                 trabajo.terminado = time.time()
+                self._apuntar_al_cancelar(trabajo)
                 self._encolar_estado(trabajo)
                 self._cerrojo.notify_all()
             else:
@@ -826,18 +831,37 @@ class GestorTrabajos:
         return descripcion
 
     @staticmethod
-    def _llamar_al_cancelar(trabajo: _Trabajo) -> None:
+    def _toca_al_cancelar(trabajo: _Trabajo) -> bool:
+        """Si hay que llamar a al_cancelar: lo canceló el usuario y tiene una."""
+        return trabajo.cancelado_por_usuario and trabajo.al_cancelar is not None
+
+    def _apuntar_al_cancelar(self, trabajo: _Trabajo) -> None:
+        """Al fijar el estado final, apunta su al_cancelar como pendiente (para cerrar).
+
+        Con el cerrojo tomado, en el mismo momento en que el trabajo pasa a final: así
+        cerrar, que espera a que todos lo sean, ve también lo que queda por llamar.
+        """
+        if self._toca_al_cancelar(trabajo):
+            self._al_cancelar_pendientes += 1
+
+    def _llamar_al_cancelar(self, trabajo: _Trabajo) -> None:
         """Llama a al_cancelar si el usuario canceló el trabajo, que ya ha terminado.
 
         Se llama sin el cerrojo tomado, porque puede tardar (por ejemplo, borrar una
         carpeta), y una sola vez: desde cancelar si estaba en la cola o desde el hilo de
-        mensajes tras fijar su estado final (con cancelado_por_usuario, CANCELADO).
+        mensajes tras fijar su estado final (con cancelado_por_usuario, CANCELADO). Al
+        acabar, deja de estar pendiente.
         """
-        if trabajo.cancelado_por_usuario and trabajo.al_cancelar is not None:
-            try:
-                trabajo.al_cancelar()
-            except Exception:  # noqa: BLE001 - no debe tumbar el gestor
-                pass
+        if not self._toca_al_cancelar(trabajo):
+            return
+        try:
+            trabajo.al_cancelar()
+        except Exception:  # noqa: BLE001 - no debe tumbar el gestor
+            pass
+        finally:
+            with self._cerrojo:
+                self._al_cancelar_pendientes -= 1
+                self._cerrojo.notify_all()
 
     def _terminar_proceso(self, trabajo: _Trabajo) -> None:
         """Termina el proceso (SIGTERM) y lo mata si sigue vivo tras ESPERA_TERMINAR.
@@ -901,5 +925,9 @@ class GestorTrabajos:
                 self._cerrojo.wait_for(
                     lambda: all(t.estado in ESTADOS_FINALES for t in pendientes),
                     ESPERA_TERMINAR * 2)
+            # Los al_cancelar de lo que canceló el usuario (por ejemplo, borrar su carpeta
+            # de checkpoints): si no, el proceso de la API podría salir a medias.
+            self._cerrojo.wait_for(lambda: self._al_cancelar_pendientes == 0,
+                                   ESPERA_TERMINAR * 2)
             # El repartidor termina después de repartir lo que ya estaba en la cola.
             self._eventos.put(None)

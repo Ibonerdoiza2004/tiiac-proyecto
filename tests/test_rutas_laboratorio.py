@@ -403,6 +403,29 @@ def test_lo_que_pide_el_usuario_llega_tal_cual(cliente, raiz, encolados) -> None
     assert (publicos["semilla"], publicos["nombre"], publicos["cantidad"]) == (0, "Mi GAIL", 2)
 
 
+def test_un_id_repetido_no_pisa_a_un_cortado(cliente_y_gestor, raiz, monkeypatch) -> None:
+    """Regresión: si el id nuevo era el de un cortado (muy improbable), sus argumentos se
+    sobrescribían."""
+    from src.data.en_curso import leer_argumentos
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz, nombre="El cortado")
+    antes = leer_argumentos(raiz / CARPETA_EN_CURSO / id_cortado)
+    ids = iter([id_cortado, "b" * 12])
+    monkeypatch.setattr(rutas_laboratorio, "nuevo_id", lambda: next(ids))
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": "acrobot",
+                                                          "metodo": "experto"})
+    assert respuesta.status_code == 201
+    assert respuesta.json()["argumentos"]["en_curso"] == "b" * 12
+    assert leer_argumentos(raiz / CARPETA_EN_CURSO / id_cortado) == antes
+    # Si todos los ids probados están ya, no encola nada ni toca el cortado.
+    monkeypatch.setattr(rutas_laboratorio, "nuevo_id", lambda: id_cortado)
+    with pytest.raises(RuntimeError, match="ids repetidos"):
+        cliente.post("/api/entrenamientos", json={"entorno": "acrobot", "metodo": "experto"})
+    assert len(gestor.listar()) == 2
+    assert leer_argumentos(raiz / CARPETA_EN_CURSO / id_cortado) == antes
+
+
 def test_cada_entrenamiento_tiene_su_carpeta(cliente, raiz, encolados) -> None:
     for _ in range(3):
         assert cliente.post("/api/entrenamientos", json={
@@ -663,11 +686,19 @@ def test_una_carpeta_que_no_se_puede_leer_sale_como_no_valida(cliente, raiz, con
         (carpeta / ARCHIVO_ARGUMENTOS).write_text(contenido, encoding="utf-8")
     [cortado] = cliente.get("/api/entrenamientos/cortados").json()
     assert cortado["id"] == carpeta.name and cortado["valido"] is False
+    # No dice de qué entorno es: sale al filtrar por cualquiera, para poder descartarlo
+    # (regresión: solo salía en la lista sin filtrar).
+    for entorno in ENTORNOS:
+        assert cliente.get("/api/entrenamientos/cortados",
+                           params={"entorno": entorno}).json() == [cortado]
     assert cortado["argumentos"] is None and cortado["metodo"] is None
     assert motivo in cortado["motivo"], cortado["motivo"]
     # No se puede reanudar, pero sí descartar.
+    # Sin las rutas del servidor (regresión: el motivo las llevaba).
+    assert str(raiz) not in json.dumps(cortado)
     respuesta = cliente.post(f"/api/entrenamientos/cortados/{carpeta.name}/reanudar", json={})
     assert respuesta.status_code == 422 and "No se puede reanudar" in respuesta.json()["detail"]
+    assert str(raiz) not in respuesta.json()["detail"]
     assert cliente.delete(f"/api/entrenamientos/cortados/{carpeta.name}").status_code == 204
     assert not carpeta.exists() and cliente.get("/api/entrenamientos/cortados").json() == []
 
@@ -811,6 +842,22 @@ def test_si_no_se_puede_reanudar_el_cortado_se_queda(cliente_y_gestor, raiz,
     assert [c["id"] for c in cliente.get("/api/entrenamientos/cortados").json()] == [id_cortado]
 
 
+def test_descartar_uno_que_otro_proceso_reserva_justo_entonces(cliente_y_gestor, raiz,
+                                                               monkeypatch) -> None:
+    """La reserva llega entre mirarla y borrar: 409, sin la ruta del servidor."""
+    from src.data.en_curso import en_uso
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+    monkeypatch.setattr(rutas_laboratorio, "ocupada", lambda carpeta: False)
+    with en_uso(raiz / CARPETA_EN_CURSO / id_cortado):
+        respuesta = cliente.delete(f"/api/entrenamientos/cortados/{id_cortado}")
+    assert respuesta.status_code == 409
+    assert id_cortado in respuesta.json()["detail"]
+    assert str(raiz) not in respuesta.json()["detail"]
+    assert (raiz / CARPETA_EN_CURSO / id_cortado).is_dir()
+
+
 def test_descartar_borra_la_carpeta(cliente_y_gestor, raiz) -> None:
     cliente, gestor = cliente_y_gestor
     ids = [_cortado(cliente, gestor, raiz) for _ in range(2)]
@@ -943,6 +990,57 @@ def test_al_apagar_el_servidor_las_carpetas_se_quedan(tmp_path, monkeypatch) -> 
         lista = cliente.get("/api/entrenamientos/cortados").json()
     otro.cerrar()
     assert sorted(c["id"] for c in lista) == sorted(ids)
+
+
+# --- Turno de las carpetas en curso --------------------------------------------------------
+
+def test_dos_reanudar_a_la_vez_encolan_uno(cliente_y_gestor, raiz, monkeypatch) -> None:
+    """Regresión: los dos veían el cortado libre antes de que el otro lo encolara."""
+    import threading
+    import time
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+    original = gestor.crear
+
+    def lento(*args, **kwargs):
+        time.sleep(1.0)  # el otro «Reanudar» llega mientras se encola este
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(gestor, "crear", lento)
+    _con_tarea(monkeypatch, "tareas_app:contar_hasta_orden")
+    codigos = []
+    salida = threading.Barrier(2)
+
+    def reanudar() -> None:
+        salida.wait()
+        codigos.append(cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                                    json={}).status_code)
+
+    hilos = [threading.Thread(target=reanudar) for _ in range(2)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+    assert sorted(codigos) == [201, 409]
+    activos = [t for t in gestor.listar() if t["estado"] not in ("terminado", "cancelado")]
+    assert len(activos) == 1
+
+
+def test_al_cancelar_no_borra_una_carpeta_que_se_acaba_de_reanudar(cliente_y_gestor, raiz,
+                                                                   encolados) -> None:
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+    borrar = encolados[0]["al_cancelar"]
+    # Otro trabajo activo con la misma carpeta (como si se hubiera reanudado justo antes).
+    activo = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden",
+                          publicos={"en_curso": id_cortado})
+    borrar()
+    assert (raiz / CARPETA_EN_CURSO / id_cortado).is_dir()
+    gestor.enviar_orden(activo["id"], {"tipo": "finalizar"})
+    gestor.esperar(activo["id"], 30)
+    borrar()
+    assert not (raiz / CARPETA_EN_CURSO / id_cortado).exists()
 
 
 # --- Referencias a la biblioteca -------------------------------------------------------------
@@ -1084,10 +1182,15 @@ def test_la_documentacion_tiene_todo_el_contrato(cliente) -> None:
     esquema = cliente.get("/openapi.json").json()
     for ruta in ("/api/estado", "/api/trabajos", "/api/trabajos/{id_trabajo}",
                  "/api/laboratorio/{entorno}", "/api/laboratorio/{entorno}/ajustes/{metodo}",
-                 "/api/sesiones", "/api/sesiones/{id_trabajo}/guardar", "/api/entrenamientos"):
+                 "/api/sesiones", "/api/sesiones/{id_trabajo}/guardar", "/api/entrenamientos",
+                 "/api/entrenamientos/cortados",
+                 "/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                 "/api/entrenamientos/cortados/{id_cortado}"):
         assert ruta in esquema["paths"], ruta
     for modelo in ("SesionCrear", "SesionGuardar", "EntrenamientoCrear", "EsquemaAjustesApi",
-                   "ConfiguracionJuegoApi", "TrabajoApi", "ResultadoGuardadoApi"):
+                   "ConfiguracionJuegoApi", "TrabajoApi", "ResultadoGuardadoApi",
+                   "EntrenamientoCortadoApi", "ArgumentosEntrenamientoApi",
+                   "ReanudarEntrenamiento"):
         assert modelo in esquema["components"]["schemas"], modelo
 
 

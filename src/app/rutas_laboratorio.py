@@ -20,6 +20,7 @@ tiene reservada ningún proceso.
 
 from __future__ import annotations
 
+import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -33,11 +34,11 @@ from src.app.contrato import (ArgumentosEntrenamientoApi, ConfiguracionJuegoApi,
                               SesionCrear, SesionGuardar, TrabajoApi)
 from src.app.estado_wandb import EstadoWandb
 from src.app.trabajos import ESTADOS_FINALES, GestorTrabajos, OperacionNoValida
-from src.data.biblioteca import (CARPETA_EN_CURSO, Biblioteca, es_id, nombre_por_defecto,
-                                 nuevo_id)
+from src.data.biblioteca import (CARPETA_EN_CURSO, INTENTOS_ID, Biblioteca, es_id,
+                                 nombre_por_defecto, nuevo_id)
 from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_CHECKPOINT, CarpetaOcupada,
-                               borrar_en_curso, en_uso, escribir_argumentos, leer_argumentos,
-                               ocupada)
+                               borrar_en_curso, crear_carpeta_nueva, en_uso,
+                               escribir_argumentos, leer_argumentos, ocupada)
 from src.utils.configuracion import TipoEntorno, resolver_configuracion
 
 PENDIENTE_JUGAR = ("Todavía no implementado: las sesiones llegan con la rama "
@@ -155,6 +156,12 @@ def publicos_entrenamiento(metodo: str, argumentos: dict[str, Any],
         grupo=argumentos["wandb"]["grupo"], en_curso=id_en_curso).model_dump(mode="json")
 
 
+def sin_ruta(error: Exception, carpeta: Path) -> str:
+    """El mensaje de un error sobre una carpeta de .en_curso, con su id en lugar de su ruta:
+    las rutas del servidor no salen de él."""
+    return str(error).replace(str(carpeta), carpeta.name)
+
+
 def describir_cortado(carpeta: Path) -> dict[str, Any]:
     """EntrenamientoCortadoApi de una carpeta de ``.en_curso``, sin cargar PyTorch.
 
@@ -173,7 +180,8 @@ def describir_cortado(carpeta: Path) -> dict[str, Any]:
     except FileNotFoundError:
         cortado |= {"valido": False, "motivo": f"no tiene {ARCHIVO_ARGUMENTOS}"}
     except (OSError, KeyError, TypeError, ValueError) as error:
-        cortado |= {"valido": False, "motivo": f"{type(error).__name__}: {error}"}
+        cortado |= {"valido": False,
+                    "motivo": f"{type(error).__name__}: {sin_ruta(error, carpeta)}"}
     return cortado
 
 
@@ -222,6 +230,12 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
     """
     router = APIRouter()
     laboratorio = dashboard["laboratorio"]
+    # Turno de las carpetas de .en_curso: crear, listar, reanudar, descartar y borrar al
+    # cancelar van de uno en uno, para que lo que se mira (qué carpetas son de un trabajo
+    # activo) no cambie entre mirarlo y actuar. Así, dos «Reanudar» a la vez no encolan
+    # dos trabajos con la misma carpeta, mirar si una está reservada no coincide con el
+    # arranque de un trabajo recién encolado y no se borra una que se acaba de reanudar.
+    turno_en_curso = threading.Lock()
 
     def no_valida(motivo: str) -> HTTPException:
         """Error 422 con el formato de FastAPI."""
@@ -311,9 +325,16 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
         se corta (falla o se apaga el servidor), se queda para reanudarlo.
         """
         carpeta = Path(argumentos["checkpoint"])
+
+        def borrar_si_no_se_usa() -> None:
+            """Borra la carpeta, salvo que otro trabajo la esté usando ya."""
+            with turno_en_curso:
+                if carpeta.name not in carpetas_activas():
+                    borrar_en_curso(carpeta)
+
         return gestor.crear("entrenamiento", TAREAS_ENTRENAMIENTO[metodo], argumentos,
                             publicos=publicos_entrenamiento(metodo, argumentos, id_en_curso),
-                            al_cancelar=lambda: borrar_en_curso(carpeta))
+                            al_cancelar=borrar_si_no_se_usa)
 
     def rutas_servidor() -> dict[str, Any]:
         """Los argumentos del trabajador que dependen del servidor, no del entrenamiento."""
@@ -360,20 +381,23 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                    else semilla_por_defecto(cfg, peticion.metodo))
         # Lo que recibe el trabajador, con las rutas del servidor: no sale de él. Lleva el
         # nombre, la semilla y la cantidad ya resueltos, los que ve el navegador.
-        id_en_curso = nuevo_id()
-        carpeta = biblioteca.raiz / CARPETA_EN_CURSO / id_en_curso
         argumentos = {**rutas_servidor(), "entorno": peticion.entorno.value,
                       "nombre": nombre_modelo(peticion, cfg["entorno"]["id"]),
                       "ajustes": peticion.ajustes, "semilla": semilla, "vista": peticion.vista,
-                      "wandb": config_wandb(peticion, dashboard), "checkpoint": str(carpeta)}
+                      "wandb": config_wandb(peticion, dashboard)}
         if peticion.metodo != "experto":
             argumentos |= {"datos": list(peticion.datos), "cantidad": cantidad}
-        escribir_argumentos(carpeta, peticion.metodo, argumentos)
-        try:
-            return encolar(peticion.metodo, argumentos, id_en_curso)
-        except Exception:
-            borrar_en_curso(carpeta)
-            raise
+        with turno_en_curso:
+            # Un id que no sea el de otra carpeta (un cortado no se pisa nunca).
+            carpeta = crear_carpeta_nueva(biblioteca.raiz / CARPETA_EN_CURSO, nuevo_id,
+                                          INTENTOS_ID)
+            try:
+                argumentos["checkpoint"] = str(carpeta)
+                escribir_argumentos(carpeta, peticion.metodo, argumentos)
+                return encolar(peticion.metodo, argumentos, carpeta.name)
+            except Exception:
+                borrar_en_curso(carpeta)
+                raise
 
     @router.get("/entrenamientos/cortados", response_model=list[EntrenamientoCortadoApi],
                 tags=["entrenamientos"])
@@ -382,15 +406,20 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
 
         Son las carpetas de ``.en_curso`` que no son de un entrenamiento en la cola o en
         marcha: los que se cortaron (servidor apagado o proceso caído) y los que fallaron.
+        Con ``entorno``, solo los de ese entorno y los que no se pueden leer, que no dicen
+        de qué entorno son (así se pueden descartar desde la lista de cualquier entorno).
         """
         raiz = biblioteca.raiz / CARPETA_EN_CURSO
-        activas = carpetas_activas()
-        candidatas = sorted(p for p in raiz.iterdir() if es_id(p.name)) if raiz.is_dir() else []
-        cortados = [describir_cortado(carpeta) for carpeta in candidatas
-                    if carpeta.name not in activas and carpeta.is_dir() and not ocupada(carpeta)]
+        with turno_en_curso:
+            activas = carpetas_activas()
+            candidatas = (sorted(p for p in raiz.iterdir() if es_id(p.name))
+                          if raiz.is_dir() else [])
+            cortados = [describir_cortado(carpeta) for carpeta in candidatas
+                        if carpeta.name not in activas and carpeta.is_dir()
+                        and not ocupada(carpeta)]
         if entorno is not None:
-            cortados = [c for c in cortados
-                        if c["argumentos"] and c["argumentos"]["entorno"] == entorno.value]
+            cortados = [c for c in cortados if c["argumentos"] is None
+                        or c["argumentos"]["entorno"] == entorno.value]
         return sorted(cortados, key=lambda c: c["actualizado"], reverse=True)
 
     @router.post("/entrenamientos/cortados/{id_cortado}/reanudar", response_model=TrabajoApi,
@@ -402,12 +431,18 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
         como al crearlo. Sus ``argumentos`` llevan el mismo ``en_curso``. Si no se puede
         encolar, el cortado se queda como estaba.
         """
+        with turno_en_curso:
+            return reanudar_en_turno(id_cortado, peticion)
+
+    def reanudar_en_turno(id_cortado: str, peticion: ReanudarEntrenamiento) -> dict[str, Any]:
+        """reanudar_cortado, con el turno de .en_curso tomado."""
         carpeta = carpeta_cortado(id_cortado)
         try:
             metodo, argumentos = leer_argumentos(carpeta)
             publicos = publicos_entrenamiento(metodo, argumentos, id_cortado)
         except (OSError, KeyError, TypeError, ValueError) as error:
-            raise no_valida(f"No se puede reanudar {id_cortado}: {error}") from error
+            raise no_valida(f"No se puede reanudar {id_cortado}: "
+                            f"{sin_ruta(error, carpeta)}") from error
         vista = publicos["vista"] if peticion.vista is None else peticion.vista
         if metodo == "bc" and vista:
             raise no_valida("BC no juega partidas mientras entrena: no admite vista")
@@ -430,11 +465,12 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                    tags=["entrenamientos"])
     def descartar_cortado(id_cortado: str) -> None:
         """Borra un entrenamiento cortado con su checkpoint."""
-        carpeta = carpeta_cortado(id_cortado)
-        try:
-            with en_uso(carpeta):
-                borrar_en_curso(carpeta)
-        except CarpetaOcupada as error:  # lo ha reservado alguien justo ahora
-            raise OperacionNoValida(str(error)) from error
+        with turno_en_curso:
+            carpeta = carpeta_cortado(id_cortado)
+            try:
+                with en_uso(carpeta):
+                    borrar_en_curso(carpeta)
+            except CarpetaOcupada as error:  # lo ha reservado otro proceso justo ahora
+                raise OperacionNoValida(sin_ruta(error, carpeta)) from error
 
     return router

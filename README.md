@@ -482,8 +482,8 @@ mismas funciones que los scripts de la E1: experto, GAIL y BC. Los crea
 comprueba los ajustes, los datos, la sesión de W&B si se pide y que la `cantidad` no
 pase de las partidas de train que tendrán los datos elegidos (las cuenta sin
 prepararlos, con `partidas_train` de `src/data/seleccion.py`). Sus `argumentos` llevan
-el nombre, la semilla, la cantidad y el grupo de W&B que se usan; si no hay hueco,
-esperan en la cola.
+el nombre, la semilla, la cantidad y el grupo de W&B que se usan, y `en_curso`, el id de
+su carpeta de checkpoints; si no hay hueco, esperan en la cola.
 Mandan un progreso por iteración (en BC, por época), `{"paso", ...}`, con `paso` en la
 unidad de la duración y las mismas medidas que van a W&B con su sección (`trpo/…`,
 `bc/val/…`; en BC, la pérdida de train es la media de la época), más las de la
@@ -533,7 +533,8 @@ marcha (`en_curso` en sus `argumentos`) ni la tiene reservada ningún proceso:
 `GET /api/entrenamientos/cortados` los lista (una carpeta que no se puede leer sale como
 no válida, para poder descartarla) y cada uno se reanuda con
 `POST .../cortados/{id}/reanudar`, que lo comprueba como al crearlo, o se descarta con
-`DELETE`. Reanudarlo sigue desde ahí:
+`DELETE`. Crear, listar, reanudar, descartar y borrar al cancelar van por turnos, así que
+dos «Reanudar» a la vez encolan un solo trabajo. Reanudarlo sigue desde ahí:
 vuelve a mandar el progreso guardado, entrena el resto y anota en el resumen desde
 dónde se reanudó. Con W&B, abre un run nuevo con la etiqueta `reanudado`. No se puede
 reanudar si cambian los argumentos que definen el entrenamiento o la configuración

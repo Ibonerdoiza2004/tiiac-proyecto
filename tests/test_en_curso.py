@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_EN_USO, CarpetaOcupada,
-                               borrar_en_curso, en_uso, escribir_argumentos, leer_argumentos,
-                               ocupada)
+                               borrar_en_curso, crear_carpeta_nueva, en_uso,
+                               escribir_argumentos, leer_argumentos, ocupada)
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARGUMENTOS = {"entorno": "cartpole", "nombre": "Mi BC · ñ", "semilla": 7, "datos": ["a"],
@@ -131,3 +131,33 @@ def test_ocupada(tmp_path):
     assert not ocupada(carpeta)  # mirar no la deja reservada
     with en_uso(carpeta):
         pass
+
+
+def test_ocupada_no_crea_una_carpeta_que_no_existe(tmp_path):
+    assert not ocupada(tmp_path / "no" / "existe")
+    assert not (tmp_path / "no").exists()
+
+
+def test_crear_carpeta_nueva_no_pisa_ninguna(tmp_path):
+    raiz = tmp_path / "en_curso"
+    ids = iter(["a", "a", "b", "b", "c"])
+    primera = crear_carpeta_nueva(raiz, lambda: next(ids), 5)
+    escribir_argumentos(primera, "bc", ARGUMENTOS)
+    # La siguiente prueba "a" (ya existe) y se queda con "b".
+    assert crear_carpeta_nueva(raiz, lambda: next(ids), 5) == raiz / "b"
+    assert leer_argumentos(primera) == ("bc", ARGUMENTOS)  # la otra, intacta
+    assert sorted(p.name for p in (raiz / "b").iterdir()) == []
+
+
+def test_crear_carpeta_nueva_se_rinde_tras_los_intentos(tmp_path):
+    (tmp_path / "x").mkdir()
+    llamadas = []
+
+    def repetido() -> str:
+        llamadas.append(1)
+        return "x"
+
+    with pytest.raises(RuntimeError, match="tras 3 ids repetidos"):
+        crear_carpeta_nueva(tmp_path, repetido, 3)
+    assert len(llamadas) == 3
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["x"]

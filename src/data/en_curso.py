@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
@@ -56,13 +56,46 @@ def en_uso(carpeta: Path) -> Iterator[None]:
 def ocupada(carpeta: Path) -> bool:
     """Indica si algún entrenamiento tiene reservada la carpeta (en_uso), sin esperar.
 
-    Un proceso pausado (SIGSTOP) sigue teniéndola reservada.
+    Un proceso pausado (SIGSTOP) sigue teniéndola reservada. Una carpeta que no existe
+    no está ocupada (y no se crea).
     """
+    if not Path(carpeta).is_dir():
+        return False
     try:
         with en_uso(carpeta):
             return False
     except CarpetaOcupada:
         return True
+
+
+def crear_carpeta_nueva(raiz: Path, nuevo_id: Callable[[], str], intentos: int) -> Path:
+    """Crea la carpeta de un entrenamiento nuevo con un id que no tenga ninguna otra.
+
+    La crea de forma exclusiva (``mkdir`` sin ``exist_ok``): si el id ya es de otra
+    carpeta, por ejemplo de un entrenamiento cortado, prueba otro en lugar de pisarla.
+
+    Args:
+        raiz: Carpeta de los entrenamientos en curso (``<biblioteca>/.en_curso``).
+        nuevo_id: Genera un id (nuevo_id de src/data/biblioteca.py).
+        intentos: Ids que prueba antes de rendirse.
+
+    Returns:
+        La carpeta, vacía.
+
+    Raises:
+        RuntimeError: Si todos los ids probados ya tenían carpeta.
+    """
+    raiz = Path(raiz)
+    raiz.mkdir(parents=True, exist_ok=True)
+    for _ in range(intentos):
+        carpeta = raiz / nuevo_id()
+        try:
+            carpeta.mkdir()
+        except FileExistsError:
+            continue
+        return carpeta
+    raise RuntimeError(f"No se pudo crear una carpeta nueva en {raiz} tras {intentos} ids "
+                       "repetidos")
 
 
 def escribir_argumentos(carpeta: Path, metodo: str, argumentos: dict[str, Any]) -> None:
