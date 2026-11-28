@@ -271,6 +271,8 @@ def test_guardar_con_un_cuerpo_que_no_vale(cliente_y_gestor, cuerpo) -> None:
     {"entorno": "cartpole", "metodo": "experto", "nombre": "Mi experto"},
     {"entorno": "cartpole", "metodo": "experto", "nombre": "x" * 100},
     {"entorno": "cartpole", "metodo": "experto", "nombre": None},
+    {"entorno": "cartpole", "metodo": "bc", "datos": ["@"], "cantidad": 1},
+    {"entorno": "cartpole", "metodo": "gail", "datos": ["@"], "cantidad": None},
 ])
 def test_un_entrenamiento_valido_responde_501_hasta_su_rama(cliente, raiz, cuerpo) -> None:
     if "datos" in cuerpo:
@@ -398,9 +400,87 @@ def test_entrenar_con_datos_que_no_valen_da_422(cliente, raiz, metodo) -> None:
     {"entorno": "cartpole", "metodo": "experto", "nombre": "   "},
     {"entorno": "cartpole", "metodo": "experto", "nombre": "x" * 101},
     {"entorno": "cartpole", "metodo": "experto", "nombre": 3},
+    {"entorno": "cartpole", "metodo": "experto", "cantidad": 1},
 ])
 def test_entrenamiento_que_no_vale_por_su_forma(cliente, cuerpo) -> None:
     assert cliente.post("/api/entrenamientos", json=cuerpo).status_code == 422
+
+
+@pytest.mark.parametrize("metodo, cantidad", [
+    ("bc", None), ("bc", 1), ("bc", 1000), ("gail", None), ("gail", 7)])
+def test_cantidad_de_partidas_al_imitar(metodo, cantidad) -> None:
+    from src.app.contrato import EntrenamientoCrear
+
+    cuerpo = {"entorno": "cartpole", "metodo": metodo, "datos": ["a"]}
+    if cantidad is not None:
+        cuerpo["cantidad"] = cantidad
+    assert EntrenamientoCrear.model_validate(cuerpo).cantidad == cantidad
+
+
+# Contra el modelo y no contra la ruta: allí unos datos que no existen ya darían 422.
+@pytest.mark.parametrize("metodo", ["bc", "gail"])
+@pytest.mark.parametrize("cantidad, mensaje", [
+    (0, "greater than or equal to 1"), (-2, "greater than or equal to 1"),
+    (True, "valid integer"), ("3", "valid integer"), (2.0, "valid integer")])
+def test_cantidad_que_no_vale(metodo, cantidad, mensaje) -> None:
+    from pydantic import ValidationError
+
+    from src.app.contrato import EntrenamientoCrear
+
+    with pytest.raises(ValidationError, match=mensaje):
+        EntrenamientoCrear.model_validate(
+            {"entorno": "cartpole", "metodo": metodo, "datos": ["a"], "cantidad": cantidad})
+
+
+def test_el_experto_no_admite_cantidad() -> None:
+    from pydantic import ValidationError
+
+    from src.app.contrato import EntrenamientoCrear
+
+    assert EntrenamientoCrear(entorno="cartpole", metodo="experto").cantidad is None
+    with pytest.raises(ValidationError, match="no admite cantidad"):
+        EntrenamientoCrear(entorno="cartpole", metodo="experto", cantidad=1)
+
+
+ARGUMENTOS_ENTRENAMIENTO = {
+    "entorno": "cartpole", "metodo": "gail", "nombre": "GAIL · CartPole · 28/11 10:00",
+    "ajustes": {"gail": {"iteraciones": 3}}, "datos": ["a", "b"], "cantidad": 4,
+    "semilla": 3000, "vista": True, "wandb": True, "grupo": "dashboard-cartpole"}
+
+
+@pytest.mark.parametrize("cambio", [
+    {}, {"metodo": "experto", "datos": [], "cantidad": None, "ajustes": {}},
+    {"metodo": "bc", "vista": False, "wandb": False, "grupo": None}, {"semilla": 0}])
+def test_argumentos_publicos_de_un_entrenamiento(cambio) -> None:
+    from src.app.contrato import ArgumentosEntrenamientoApi
+
+    datos = {**ARGUMENTOS_ENTRENAMIENTO, **cambio}
+    argumentos = ArgumentosEntrenamientoApi.model_validate(datos)
+    assert argumentos.model_dump(mode="json") == datos
+
+
+@pytest.mark.parametrize("cambio", [
+    {"semilla": None}, {"semilla": -1}, {"cantidad": 0}, {"metodo": "ppo"},
+    {"entorno": "pong"}, {"nombre": None}])
+def test_argumentos_publicos_que_no_valen(cambio) -> None:
+    from pydantic import ValidationError
+
+    from src.app.contrato import ArgumentosEntrenamientoApi
+
+    with pytest.raises(ValidationError):
+        ArgumentosEntrenamientoApi.model_validate({**ARGUMENTOS_ENTRENAMIENTO, **cambio})
+
+
+@pytest.mark.parametrize("clave", sorted(ARGUMENTOS_ENTRENAMIENTO))
+def test_argumentos_publicos_sin_alguna_clave(clave) -> None:
+    from pydantic import ValidationError
+
+    from src.app.contrato import ArgumentosEntrenamientoApi
+
+    datos = dict(ARGUMENTOS_ENTRENAMIENTO)
+    del datos[clave]
+    with pytest.raises(ValidationError):
+        ArgumentosEntrenamientoApi.model_validate(datos)
 
 
 # --- Documentación ---------------------------------------------------------------------------
