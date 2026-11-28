@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_EN_USO, CarpetaOcupada,
-                               borrar_en_curso, en_uso, escribir_argumentos, leer_argumentos)
+                               borrar_en_curso, en_uso, escribir_argumentos, leer_argumentos,
+                               ocupada)
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARGUMENTOS = {"entorno": "cartpole", "nombre": "Mi BC · ñ", "semilla": 7, "datos": ["a"],
@@ -117,5 +118,16 @@ def test_en_uso_entre_procesos(tmp_path):
                 pass
     finally:
         otro.communicate("\n", timeout=60)
+    with en_uso(carpeta):
+        pass
+
+
+def test_ocupada(tmp_path):
+    carpeta = tmp_path / "t"
+    carpeta.mkdir()
+    assert not ocupada(carpeta)
+    with en_uso(carpeta):
+        assert ocupada(carpeta)
+    assert not ocupada(carpeta)  # mirar no la deja reservada
     with en_uso(carpeta):
         pass

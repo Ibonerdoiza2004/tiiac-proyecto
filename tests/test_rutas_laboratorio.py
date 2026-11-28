@@ -359,7 +359,8 @@ def test_lo_que_recibe_el_trabajador_y_lo_que_ve_el_navegador(cliente, raiz, enc
         "ajustes": argumentos["ajustes"], "datos": datos,
         # Las 2 partidas de los datos de prueba: 1 a train y 1 a validación.
         "cantidad": None if metodo == "experto" else 1,
-        "semilla": semilla, "vista": metodo != "bc", "wandb": False, "grupo": None}
+        "semilla": semilla, "vista": metodo != "bc", "wandb": False, "grupo": None,
+        "en_curso": carpeta.name}
     assert argumentos.get("cantidad") == publicos["cantidad"]
     assert publicos["nombre"].startswith(
         {"experto": "Experto", "bc": "BC", "gail": "GAIL"}[metodo] + " · CartPole · ")
@@ -537,6 +538,322 @@ def test_un_objetivo_que_no_cabe_en_un_float_da_422(cliente) -> None:
     assert "retorno_objetivo" in respuesta.json()["detail"]
 
 
+# --- Entrenamientos cortados ---------------------------------------------------------------
+
+def _cortado(cliente: TestClient, gestor: GestorTrabajos, raiz: Path, metodo: str = "experto",
+             **cuerpo) -> str:
+    """Un entrenamiento que terminó sin borrar su carpeta (la tarea de juguete no la borra):
+    para la ruta, cortado. Devuelve el id de su carpeta."""
+    datos = [elemento(raiz, "demostraciones", "cartpole")] if metodo != "experto" else []
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": metodo, "datos": datos, **cuerpo})
+    assert respuesta.status_code == 201, respuesta.json()
+    gestor.esperar(respuesta.json()["id"], 30)
+    return respuesta.json()["argumentos"]["en_curso"]
+
+
+def test_sin_cortados_la_lista_esta_vacia(cliente) -> None:
+    assert cliente.get("/api/entrenamientos/cortados").json() == []
+
+
+@pytest.mark.parametrize("metodo", METODOS)
+def test_un_cortado_sale_en_la_lista_con_sus_argumentos(cliente_y_gestor, raiz, metodo) -> None:
+    import time
+
+    cliente, gestor = cliente_y_gestor
+    antes = time.time()
+    id_cortado = _cortado(cliente, gestor, raiz, metodo)
+    [trabajo] = gestor.listar()
+    [cortado] = cliente.get("/api/entrenamientos/cortados").json()
+    assert cortado == {"id": id_cortado, "valido": True, "motivo": None, "metodo": metodo,
+                       "argumentos": trabajo["argumentos"], "checkpoint": False,
+                       "actualizado": cortado["actualizado"]}
+    assert antes - 1 <= cortado["actualizado"] <= time.time() + 1
+    assert str(raiz) not in json.dumps(cortado)
+
+
+def test_con_checkpoint_y_fecha_del_ultimo(cliente_y_gestor, raiz) -> None:
+    import os
+
+    from src.data.en_curso import ARCHIVO_CHECKPOINT
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+    checkpoint = raiz / CARPETA_EN_CURSO / id_cortado / ARCHIVO_CHECKPOINT
+    checkpoint.write_bytes(b"x")
+    os.utime(checkpoint, (4e9, 4e9))
+    [cortado] = cliente.get("/api/entrenamientos/cortados").json()
+    assert cortado["checkpoint"] is True and cortado["actualizado"] == 4e9
+
+
+def test_los_cortados_van_del_ultimo_al_primero_y_por_entorno(cliente_y_gestor, raiz) -> None:
+    import os
+
+    from src.data.en_curso import ARCHIVO_ARGUMENTOS
+
+    cliente, gestor = cliente_y_gestor
+    ids = [_cortado(cliente, gestor, raiz) for _ in range(3)]
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": "acrobot",
+                                                          "metodo": "experto"})
+    gestor.esperar(respuesta.json()["id"], 30)
+    acrobot = respuesta.json()["argumentos"]["en_curso"]
+    for segundos, id_cortado in zip((3e9, 1e9, 2e9, 5e8), [*ids, acrobot]):
+        os.utime(raiz / CARPETA_EN_CURSO / id_cortado / ARCHIVO_ARGUMENTOS, (segundos, segundos))
+    lista = cliente.get("/api/entrenamientos/cortados").json()
+    assert [c["id"] for c in lista] == [ids[0], ids[2], ids[1], acrobot]
+    filtrada = cliente.get("/api/entrenamientos/cortados", params={"entorno": "cartpole"}).json()
+    assert [c["id"] for c in filtrada] == [ids[0], ids[2], ids[1]]
+    assert [c["id"] for c in cliente.get("/api/entrenamientos/cortados",
+                                         params={"entorno": "acrobot"}).json()] == [acrobot]
+    assert cliente.get("/api/entrenamientos/cortados",
+                       params={"entorno": "pong"}).status_code == 422
+
+
+def test_los_que_estan_en_cola_o_en_marcha_no_estan_cortados(cliente_y_gestor, raiz) -> None:
+    cliente, gestor = cliente_y_gestor
+    ocupado = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden",
+                           publicos={"en_curso": "x"})
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": "cartpole",
+                                                          "metodo": "experto"})
+    assert respuesta.json()["estado"] == "en_cola"
+    id_cortado = respuesta.json()["argumentos"]["en_curso"]
+    assert cliente.get("/api/entrenamientos/cortados").json() == []
+    for peticion in (lambda: cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                                          json={}),
+                     lambda: cliente.delete(f"/api/entrenamientos/cortados/{id_cortado}")):
+        respuesta_cortado = peticion()
+        assert respuesta_cortado.status_code == 409
+        assert "en la cola o en marcha" in respuesta_cortado.json()["detail"]
+    gestor.enviar_orden(ocupado["id"], {"tipo": "finalizar"})
+    gestor.esperar(respuesta.json()["id"], 30)
+    assert [c["id"] for c in cliente.get("/api/entrenamientos/cortados").json()] == [id_cortado]
+
+
+def test_una_carpeta_reservada_no_esta_cortada(cliente_y_gestor, raiz) -> None:
+    from src.data.en_curso import en_uso
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+    with en_uso(raiz / CARPETA_EN_CURSO / id_cortado):
+        assert cliente.get("/api/entrenamientos/cortados").json() == []
+        assert cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                            json={}).status_code == 409
+        assert cliente.delete(f"/api/entrenamientos/cortados/{id_cortado}").status_code == 409
+    assert len(cliente.get("/api/entrenamientos/cortados").json()) == 1
+
+
+@pytest.mark.parametrize("contenido, motivo", [
+    (None, "no tiene argumentos.json"),
+    ("{", "argumentos.json válido"),
+    ('{"metodo": "ppo", "argumentos": {}}', "método desconocido 'ppo'"),
+    ('{"metodo": "bc", "argumentos": {"entorno": "cartpole"}}', "KeyError"),
+    ('{"metodo": "experto", "argumentos": {"entorno": "pong", "nombre": "a", "ajustes": {}, '
+     '"semilla": 1, "vista": false, "wandb": {"activo": false, "grupo": null}}}', "entorno"),
+])
+def test_una_carpeta_que_no_se_puede_leer_sale_como_no_valida(cliente, raiz, contenido,
+                                                              motivo) -> None:
+    from src.data.en_curso import ARCHIVO_ARGUMENTOS
+
+    carpeta = raiz / CARPETA_EN_CURSO / nuevo_id()
+    carpeta.mkdir(parents=True)
+    if contenido is not None:
+        (carpeta / ARCHIVO_ARGUMENTOS).write_text(contenido, encoding="utf-8")
+    [cortado] = cliente.get("/api/entrenamientos/cortados").json()
+    assert cortado["id"] == carpeta.name and cortado["valido"] is False
+    assert cortado["argumentos"] is None and cortado["metodo"] is None
+    assert motivo in cortado["motivo"], cortado["motivo"]
+    # No se puede reanudar, pero sí descartar.
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{carpeta.name}/reanudar", json={})
+    assert respuesta.status_code == 422 and "No se puede reanudar" in respuesta.json()["detail"]
+    assert cliente.delete(f"/api/entrenamientos/cortados/{carpeta.name}").status_code == 204
+    assert not carpeta.exists() and cliente.get("/api/entrenamientos/cortados").json() == []
+
+
+def test_lo_que_no_es_una_carpeta_de_entrenamiento_no_sale(cliente, raiz) -> None:
+    from src.data.en_curso import ARCHIVO_ARGUMENTOS
+
+    en_curso = raiz / CARPETA_EN_CURSO
+    (en_curso / "no-es-un-id").mkdir(parents=True)
+    (en_curso / "no-es-un-id" / ARCHIVO_ARGUMENTOS).write_text("{}")
+    (en_curso / nuevo_id()).write_text("un archivo")
+    assert cliente.get("/api/entrenamientos/cortados").json() == []
+    # Tampoco se reanuda ni se borra, aunque exista.
+    for peticion in (cliente.post("/api/entrenamientos/cortados/no-es-un-id/reanudar", json={}),
+                     cliente.delete("/api/entrenamientos/cortados/no-es-un-id")):
+        assert peticion.status_code == 404
+    assert (en_curso / "no-es-un-id" / ARCHIVO_ARGUMENTOS).is_file()
+
+
+# ".." no llega a la ruta: el cliente normaliza la URL (y da 405).
+@pytest.mark.parametrize("id_cortado", ["0" * 12, "no-es-un-id", "%2e%2e", "ABCDEF012345"])
+def test_reanudar_o_descartar_lo_que_no_existe_da_404(cliente, id_cortado) -> None:
+    assert cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                        json={}).status_code == 404
+    assert cliente.delete(f"/api/entrenamientos/cortados/{id_cortado}").status_code == 404
+
+
+@pytest.mark.parametrize("metodo", METODOS)
+def test_reanudar_encola_lo_mismo_con_su_carpeta(cliente_y_gestor, raiz, encolados,
+                                                 metodo) -> None:
+    from src.data.en_curso import leer_argumentos
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz, metodo, semilla=5, nombre="Cortado")
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar", json={})
+    assert respuesta.status_code == 201, respuesta.json()
+    primero, reanudado = encolados
+    assert reanudado["tarea"] == primero["tarea"] and reanudado["interactivo"] is False
+    assert reanudado["argumentos"] == primero["argumentos"]
+    assert reanudado["publicos"] == primero["publicos"] == respuesta.json()["argumentos"]
+    assert respuesta.json()["argumentos"]["en_curso"] == id_cortado
+    assert leer_argumentos(raiz / CARPETA_EN_CURSO / id_cortado) == (metodo,
+                                                                      primero["argumentos"])
+    # Mientras está en la cola o en marcha ya no es un cortado.
+    assert cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                        json={}).status_code in (201, 409)
+
+
+def test_reanudar_cambia_la_vista_y_lo_guarda(cliente_y_gestor, raiz, encolados) -> None:
+    from src.data.en_curso import leer_argumentos
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz, vista=True)
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                             json={"vista": False})
+    assert respuesta.status_code == 201
+    assert encolados[-1]["argumentos"]["vista"] is False
+    assert respuesta.json()["argumentos"]["vista"] is False
+    _, guardados = leer_argumentos(raiz / CARPETA_EN_CURSO / id_cortado)
+    assert guardados["vista"] is False
+    # Lo demás no cambia.
+    assert {k: v for k, v in encolados[-1]["argumentos"].items() if k != "vista"} == \
+        {k: v for k, v in encolados[0]["argumentos"].items() if k != "vista"}
+
+
+def test_bc_reanudado_no_admite_vista(cliente_y_gestor, raiz) -> None:
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz, "bc")
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                             json={"vista": True})
+    assert respuesta.status_code == 422 and "no admite vista" in respuesta.json()["detail"]
+
+
+@pytest.mark.parametrize("cuerpo", [{"vista": "true"}, {"wandb": 1}, {"grupo": "a/b"},
+                                    {"otra": 1}, {"wandb": False, "grupo": "g"},
+                                    {"entorno": "cartpole"}, {"semilla": 3}])
+def test_reanudar_con_un_cuerpo_que_no_vale(cliente_y_gestor, raiz, cuerpo) -> None:
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+    assert cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                        json=cuerpo).status_code == 422
+
+
+def test_reanudar_con_datos_que_ya_no_estan_o_ajustes_que_ya_no_valen(cliente_y_gestor,
+                                                                      raiz) -> None:
+    import shutil as sh
+
+    from src.data.biblioteca import Biblioteca
+    from src.data.en_curso import escribir_argumentos, leer_argumentos
+
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz, "bc")
+    carpeta = raiz / CARPETA_EN_CURSO / id_cortado
+    metodo, argumentos = leer_argumentos(carpeta)
+    escribir_argumentos(carpeta, metodo, {**argumentos, "ajustes": {"bc": {"batch_size": 0}}})
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar", json={})
+    assert respuesta.status_code == 422 and "bc.batch_size" in respuesta.json()["detail"]
+    escribir_argumentos(carpeta, metodo, argumentos)
+    sh.rmtree(Biblioteca(raiz, GYM).ruta(argumentos["datos"][0]))
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar", json={})
+    assert respuesta.status_code == 422 and "No hay ningún elemento" in respuesta.json()["detail"]
+    assert carpeta.is_dir()  # sigue cortado
+
+
+def test_reanudar_con_menos_partidas_de_train_da_422(tmp_path) -> None:
+    """Si configs/ cambia el reparto y ya no caben las partidas guardadas, no se reanuda."""
+    from test_trabajadores import _conjunto
+
+    ruta = configs_con_biblioteca(tmp_path)
+    raiz = tmp_path / "biblioteca"
+    gestor = GestorTrabajos(1)
+    with TestClient(crear_app(ruta, gestor)) as cliente:
+        datos = [_conjunto(raiz, 6, splits=False)]
+        respuesta = cliente.post("/api/entrenamientos", json={
+            "entorno": "cartpole", "metodo": "bc", "datos": datos})
+        assert respuesta.json()["argumentos"]["cantidad"] == 4  # 2 de 6 a validación
+        gestor.esperar(respuesta.json()["id"], 30)
+        perfil = ruta.parent / "entornos" / "cartpole.yaml"
+        contenido = yaml.safe_load(perfil.read_text(encoding="utf-8"))
+        contenido["demostraciones"]["partidas_validacion"] = 20  # 2/3: 4 de 6
+        perfil.write_text(yaml.safe_dump(contenido, allow_unicode=True), encoding="utf-8")
+        id_cortado = respuesta.json()["argumentos"]["en_curso"]
+        respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar", json={})
+        assert respuesta.status_code == 422
+        assert respuesta.json()["detail"] == ("cantidad: los datos elegidos tienen 2 partidas "
+                                              "de train, no se pueden usar 4")
+    gestor.cerrar()
+
+
+def test_si_no_se_puede_reanudar_el_cortado_se_queda(cliente_y_gestor, raiz,
+                                                     monkeypatch) -> None:
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+
+    def falla(*_args, **_kwargs):
+        raise OperacionNoValida("El gestor está cerrado")
+
+    monkeypatch.setattr(gestor, "crear", falla)
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar", json={})
+    assert respuesta.status_code == 409
+    assert [c["id"] for c in cliente.get("/api/entrenamientos/cortados").json()] == [id_cortado]
+
+
+def test_descartar_borra_la_carpeta(cliente_y_gestor, raiz) -> None:
+    cliente, gestor = cliente_y_gestor
+    ids = [_cortado(cliente, gestor, raiz) for _ in range(2)]
+    respuesta = cliente.delete(f"/api/entrenamientos/cortados/{ids[0]}")
+    assert respuesta.status_code == 204 and respuesta.content == b""
+    assert _en_curso(raiz) == [ids[1]]
+    assert [c["id"] for c in cliente.get("/api/entrenamientos/cortados").json()] == [ids[1]]
+    assert cliente.delete(f"/api/entrenamientos/cortados/{ids[0]}").status_code == 404
+
+
+def test_reanudar_con_wandb(tmp_path) -> None:
+    """Sin pedir nada, se queda como estaba; el grupo, el pedido, el de antes o el del
+    dashboard; y hace falta sesión si registra."""
+    comprobacion = ComprobacionFalsa(None)
+    gestor = GestorTrabajos(1)
+    raiz = tmp_path / "biblioteca"
+    with TestClient(crear_app(configs_con_biblioteca(tmp_path), gestor, comprobacion)) as cliente:
+        _esperar_comprobado(cliente)
+        sin, con = _cortado(cliente, gestor, raiz), _cortado(cliente, gestor, raiz, wandb=True,
+                                                            grupo="g1")
+
+        def reanudar(id_cortado: str, **cuerpo):
+            respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                                     json=cuerpo)
+            if respuesta.status_code == 201:
+                gestor.esperar(respuesta.json()["id"], 30)
+                argumentos = respuesta.json()["argumentos"]
+                return argumentos["wandb"], argumentos["grupo"]
+            return respuesta.status_code, respuesta.json()["detail"]
+
+        assert reanudar(sin) == (False, None)
+        assert reanudar(sin, wandb=True) == (True, "dashboard-cartpole")
+        assert reanudar(sin) == (True, "dashboard-cartpole")  # lo último, guardado
+        assert reanudar(con) == (True, "g1")
+        assert reanudar(con, grupo="g2") == (True, "g2")
+        assert reanudar(con, wandb=False) == (False, None)
+        assert reanudar(con, grupo="g3")[0] == 422  # sin W&B, heredado
+        assert reanudar(con, wandb=True) == (True, "dashboard-cartpole")
+        comprobacion.motivo = "la clave no vale"
+        cliente.post("/api/wandb/comprobar")
+        codigo, detalle = reanudar(con)
+        assert codigo == 503 and "la clave no vale" in detalle
+        assert reanudar(con, wandb=False) == (False, None)
+    gestor.cerrar()
+
+
 # --- Referencias a la biblioteca -------------------------------------------------------------
 
 def _referencias(raiz: Path, tipo: str) -> list[tuple[str, str]]:
@@ -631,7 +948,8 @@ def test_el_experto_no_admite_cantidad() -> None:
 ARGUMENTOS_ENTRENAMIENTO = {
     "entorno": "cartpole", "metodo": "gail", "nombre": "GAIL · CartPole · 28/11 10:00",
     "ajustes": {"gail": {"iteraciones": 3}}, "datos": ["a", "b"], "cantidad": 4,
-    "semilla": 3000, "vista": True, "wandb": True, "grupo": "dashboard-cartpole"}
+    "semilla": 3000, "vista": True, "wandb": True, "grupo": "dashboard-cartpole",
+    "en_curso": "0123456789ab"}
 
 
 @pytest.mark.parametrize("cambio", [

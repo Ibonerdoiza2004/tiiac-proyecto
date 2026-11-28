@@ -8,7 +8,7 @@ también sus checkpoints (src/training/checkpoints.py, que sí usa PyTorch).
 
 Aquí está lo que necesita también la API, que no carga PyTorch ni src/training:
 escribir y leer ``argumentos.json``, reservar la carpeta mientras un entrenamiento la
-usa (en_uso) y borrarla.
+usa (en_uso), saber si otro la tiene reservada (ocupada) y borrarla.
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ from typing import Any
 from src.utils.archivos import turno_exclusivo
 
 ARCHIVO_ARGUMENTOS = "argumentos.json"
+# Lo escribe y lo lee src/training/checkpoints.py; aquí solo se mira si existe.
+ARCHIVO_CHECKPOINT = "checkpoint.pt"
 ARCHIVO_EN_USO = ".en_uso"
 
 
@@ -49,6 +51,18 @@ def en_uso(carpeta: Path) -> Iterator[None]:
             raise CarpetaOcupada(f"Ya hay un entrenamiento usando {carpeta}: espera a que "
                                  "termine") from None
         yield
+
+
+def ocupada(carpeta: Path) -> bool:
+    """Indica si algún entrenamiento tiene reservada la carpeta (en_uso), sin esperar.
+
+    Un proceso pausado (SIGSTOP) sigue teniéndola reservada.
+    """
+    try:
+        with en_uso(carpeta):
+            return False
+    except CarpetaOcupada:
+        return True
 
 
 def escribir_argumentos(carpeta: Path, metodo: str, argumentos: dict[str, Any]) -> None:

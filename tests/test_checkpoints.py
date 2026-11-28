@@ -10,10 +10,9 @@ import pytest
 import torch
 
 from src.data.biblioteca import CARPETA_EN_CURSO, Biblioteca
-from src.data.en_curso import ARCHIVO_ARGUMENTOS, ARCHIVO_EN_USO
-from src.training.checkpoints import (ARCHIVO_CHECKPOINT, CLAVES_REANUDAR,
-                                      comprobar_misma_config, escribir_checkpoint,
-                                      leer_checkpoint, preparar_en_curso)
+from src.data.en_curso import ARCHIVO_ARGUMENTOS, ARCHIVO_CHECKPOINT, ARCHIVO_EN_USO
+from src.training.checkpoints import (CLAVES_REANUDAR, comprobar_misma_config,
+                                      escribir_checkpoint, leer_checkpoint, preparar_en_curso)
 
 ARGUMENTOS = {"entorno": "cartpole", "nombre": "Mi BC", "ajustes": {"bc": {"paciencia": 3}},
               "semilla": 7, "datos": ["a" * 12], "cantidad": None, "vista": False,

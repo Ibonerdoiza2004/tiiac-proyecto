@@ -435,6 +435,8 @@ común a cualquier trabajo.
 | `POST /api/sesiones` | Jugar a mano o ver al experto (llega con `laboratorio-jugar-api`; hasta entonces valida y responde 501) |
 | `POST /api/sesiones/{id}/guardar` | Guardar partidas enteras de una sesión y cerrarla (ídem) |
 | `POST /api/entrenamientos` | Entrenar un experto, BC o GAIL, con nombre opcional para la biblioteca, W&B opcional y, en BC y GAIL, cuántas partidas de train usar (`cantidad`; por defecto, todas) |
+| `GET /api/entrenamientos/cortados` | Entrenamientos cortados (servidor apagado, proceso caído o fallo) que se pueden reanudar: argumentos, si tienen checkpoint y cuándo se guardó; con `?entorno=` |
+| `POST /api/entrenamientos/cortados/{id}/reanudar`, `DELETE /api/entrenamientos/cortados/{id}` | Reanudar uno (con los mismos argumentos; solo cambian la vista y W&B si se piden) o descartarlo |
 | `POST /api/comparaciones` | Comparar modelos de la biblioteca (y el aleatorio) con las mismas partidas; sin partidas, las de `evaluacion` (50), y como mucho `laboratorio.partidas_maximas` (1000) |
 | `GET /api/trabajos`, `GET /api/trabajos/{id}` | Listar y consultar trabajos |
 | `POST /api/trabajos/{id}/pausar`, `/reanudar`, `/cancelar` | Controlar cualquier trabajo |
@@ -525,9 +527,13 @@ desde su último checkpoint. Cada entrenamiento con checkpoints tiene su carpeta
 `<biblioteca>/.en_curso/`, con los argumentos con los que empezó y el último estado
 (`src/data/en_curso.py`, sin PyTorch, y `src/training/checkpoints.py`). La ruta crea la
 carpeta con los argumentos al encolarlo, así que también se puede retomar uno cortado
-antes de su primer checkpoint o que esperaba en la cola (empieza de cero). Relanzarlo
-con los mismos argumentos (listar los cortados y relanzarlos todavía no tiene ruta)
-sigue desde ahí:
+antes de su primer checkpoint o que esperaba en la cola (empieza de cero). Un
+entrenamiento está cortado si su carpeta no es la de ningún trabajo en la cola o en
+marcha (`en_curso` en sus `argumentos`) ni la tiene reservada ningún proceso:
+`GET /api/entrenamientos/cortados` los lista (una carpeta que no se puede leer sale como
+no válida, para poder descartarla) y cada uno se reanuda con
+`POST .../cortados/{id}/reanudar`, que lo comprueba como al crearlo, o se descarta con
+`DELETE`. Reanudarlo sigue desde ahí:
 vuelve a mandar el progreso guardado, entrena el resto y anota en el resumen desde
 dónde se reanudó. Con W&B, abre un run nuevo con la etiqueta `reanudado`. No se puede
 reanudar si cambian los argumentos que definen el entrenamiento o la configuración

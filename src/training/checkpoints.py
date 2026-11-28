@@ -27,10 +27,10 @@ from typing import Any
 
 import torch
 
-from src.data.en_curso import ARCHIVO_ARGUMENTOS, escribir_argumentos, leer_argumentos
+from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_CHECKPOINT, escribir_argumentos,
+                               leer_argumentos)
 from src.utils.procedencia import a_json
 
-ARCHIVO_CHECKPOINT = "checkpoint.pt"
 FORMATO_CHECKPOINT = "tiiac-checkpoint"
 VERSION_CHECKPOINT = 1
 # Argumentos que definen el entrenamiento: para reanudar tienen que ser los mismos. Los

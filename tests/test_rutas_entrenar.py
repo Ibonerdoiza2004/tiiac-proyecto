@@ -8,7 +8,9 @@ una tarea de juguete en test_rutas_laboratorio.py.
 
 from __future__ import annotations
 
+import os
 import shutil
+import signal
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -17,7 +19,8 @@ import torch
 import yaml
 from fastapi.testclient import TestClient
 from test_rutas_laboratorio import CONFIGS
-from test_rutas_trabajos import cerrar_y_esperar, es_estado, leer_hasta, leer_hasta_cierre
+from test_rutas_trabajos import (cerrar_y_esperar, es_estado, esperar_hasta, leer_hasta,
+                                 leer_hasta_cierre)
 from test_trabajadores import SMOKE, CanalFalso, _conjunto
 
 from src.app.api import crear_app
@@ -175,3 +178,36 @@ def test_sin_hueco_espera_en_la_cola_con_su_carpeta_ya_creada(app):
     gestor.enviar_orden(ocupado["id"], {"tipo": "finalizar"})
     assert gestor.esperar(respuesta.json()["id"], LIMITE)["estado"] == "terminado"
     assert _en_curso(raiz) == []
+
+
+@pytest.mark.parametrize("metodo, ajustes, unidad", [
+    ("bc", {"bc": {"epocas_maximas": 100_000, "paciencia": 100_000}}, "epoca"),
+    ("experto", {"experto": {"pasos_totales": 10_000_000}}, "iteracion")])
+def test_un_cortado_se_lista_y_se_reanuda_por_la_api(app, metodo, ajustes, unidad):
+    """Un corte de verdad (el proceso muere) y la reanudación desde su checkpoint."""
+    cliente, gestor, raiz = app
+    datos = [_conjunto(raiz)] if metodo != "experto" else []
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": metodo, "datos": datos, "ajustes": ajustes})
+    primero = respuesta.json()
+    esperar_hasta(lambda: len(gestor.historial(primero["id"])) >= 3, LIMITE)
+    os.kill(gestor._trabajos[primero["id"]].proceso.pid, signal.SIGKILL)
+    assert gestor.esperar(primero["id"], LIMITE)["estado"] == "fallido"
+    [cortado] = cliente.get("/api/entrenamientos/cortados").json()
+    assert cortado["id"] == primero["argumentos"]["en_curso"] and cortado["checkpoint"]
+    assert cortado["argumentos"] == primero["argumentos"]
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{cortado['id']}/reanudar", json={})
+    assert respuesta.status_code == 201, respuesta.json()
+    otro = respuesta.json()
+    assert otro["argumentos"] == primero["argumentos"]
+    assert cliente.get("/api/entrenamientos/cortados").json() == []  # ya no está cortado
+    guardadas = len(gestor.historial(primero["id"]))
+    esperar_hasta(lambda: len(gestor.historial(otro["id"])) >= guardadas + 1, LIMITE)
+    gestor.enviar_orden(otro["id"], {"tipo": "finalizar"})
+    final = gestor.esperar(otro["id"], LIMITE)
+    assert final["estado"] == "terminado", final["error"]
+    resultado = ResultadoEntrenamiento.model_validate(final["resultado"])
+    assert resultado.modelo.incompleto and resultado.resumen["reanudado_desde"]
+    historial = gestor.historial(otro["id"])
+    assert [m[unidad] for m in historial] == list(range(1, len(historial) + 1))
+    assert _en_curso(raiz) == [] and cliente.get("/api/entrenamientos/cortados").json() == []

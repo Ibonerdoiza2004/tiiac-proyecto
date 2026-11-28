@@ -417,7 +417,8 @@ class ArgumentosEntrenamientoApi(BaseModel):
 
     ``nombre``, ``semilla``, ``cantidad`` y ``grupo`` son los efectivos: el nombre
     generado si no se dio, la semilla por defecto del método, las partidas de train que
-    se usan (None en el experto) y el grupo de W&B (None sin W&B).
+    se usan (None en el experto) y el grupo de W&B (None sin W&B). ``en_curso`` es el id
+    de su carpeta de checkpoints: el de su entrenamiento cortado si se reanuda.
     """
 
     entorno: TipoEntorno
@@ -430,6 +431,40 @@ class ArgumentosEntrenamientoApi(BaseModel):
     vista: bool
     wandb: bool
     grupo: str | None
+    en_curso: str
+
+
+class EntrenamientoCortadoApi(BaseModel):
+    """Un entrenamiento cortado (servidor apagado, proceso caído o fallo) que se puede
+    reanudar desde su último checkpoint o, si no llegó a guardar ninguno, desde cero.
+
+    Respuesta de GET /api/entrenamientos/cortados. Uno cuya carpeta no se puede leer sale
+    como no válido, con el motivo, para poder descartarlo.
+    """
+
+    id: str = Field(description="Id de su carpeta (``en_curso`` en sus argumentos).")
+    valido: bool
+    motivo: str | None = Field(description="Por qué no se puede reanudar.")
+    metodo: MetodoEntrenamiento | None
+    argumentos: ArgumentosEntrenamientoApi | None = Field(
+        description="Con los que empezó (o con los que se reanudó la última vez).")
+    checkpoint: bool = Field(description="False si se cortó antes del primero: empieza de "
+                                         "cero con los mismos argumentos.")
+    actualizado: float = Field(description="Cuándo se guardó lo último (segundos desde 1970).")
+
+
+class ReanudarEntrenamiento(_Estricto):
+    """Cuerpo de POST /api/entrenamientos/cortados/{id}/reanudar.
+
+    Lo que define el entrenamiento no cambia. Solo se puede cambiar la vista y W&B; lo
+    que falta se queda como estaba.
+    """
+
+    vista: Booleano | None = Field(None, description="Dibujar las partidas (no en BC).")
+    wandb: Booleano | None = Field(None, description="Registrar en W&B (run nuevo, con la "
+                                                     "etiqueta «reanudado»).")
+    # Que haya W&B si hay grupo lo comprueba la ruta: puede venir del entrenamiento cortado.
+    grupo: GrupoWandb | None = Field(None, description="Grupo de W&B (solo con W&B).")
 
 
 # --- Comparar ---------------------------------------------------------------------------
