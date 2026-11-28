@@ -1,0 +1,177 @@
+"""Tests de punta a punta de los entrenamientos en la API: POST /api/entrenamientos con
+los trabajadores de verdad (src/training/trabajadores.py) en el gestor de trabajos, con
+los tamaños del smoke en el perfil de CartPole.
+
+Lo que hace la ruta por sí sola (argumentos, cantidad, carpeta y errores) se prueba con
+una tarea de juguete en test_rutas_laboratorio.py.
+"""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+import torch
+import yaml
+from fastapi.testclient import TestClient
+from test_rutas_laboratorio import CONFIGS
+from test_rutas_trabajos import cerrar_y_esperar, es_estado, leer_hasta, leer_hasta_cierre
+from test_trabajadores import SMOKE, CanalFalso, _conjunto
+
+from src.app.api import crear_app
+from src.app.contrato import ResultadoEntrenamiento
+from src.app.trabajos import GestorTrabajos
+from src.data.biblioteca import CARPETA_EN_CURSO, Biblioteca
+from src.data.en_curso import leer_argumentos
+from src.training.trabajadores import entornos_gym, tarea_entrenar_bc
+
+LIMITE = 300
+# Secciones del smoke que se ponen en el perfil de CartPole (el perfil manda sobre la base).
+SECCIONES_SMOKE = ("trpo", "experto", "demostraciones", "bc", "gail", "evaluacion")
+
+
+def _mezclar(destino: dict, origen: dict) -> None:
+    """Mezcla origen en destino, sección a sección."""
+    for clave, valor in origen.items():
+        if isinstance(valor, dict) and isinstance(destino.get(clave), dict):
+            _mezclar(destino[clave], valor)
+        else:
+            destino[clave] = valor
+
+
+def _configs(tmp_path: Path) -> Path:
+    """Copia configs/ con la biblioteca en tmp_path y los tamaños del smoke en CartPole."""
+    copia = tmp_path / "configs"
+    shutil.copytree(CONFIGS, copia)
+    base = copia / "default.yaml"
+    cfg = yaml.safe_load(base.read_text(encoding="utf-8"))
+    cfg["aplicativo"]["biblioteca"] = str(tmp_path / "biblioteca")
+    base.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    perfil = copia / "entornos" / "cartpole.yaml"
+    datos = yaml.safe_load(perfil.read_text(encoding="utf-8"))
+    _mezclar(datos, {seccion: SMOKE[seccion] for seccion in SECCIONES_SMOKE})
+    perfil.write_text(yaml.safe_dump(datos, allow_unicode=True, sort_keys=False),
+                      encoding="utf-8")
+    return base
+
+
+@pytest.fixture
+def app(tmp_path) -> Iterator[tuple[TestClient, GestorTrabajos, Path]]:
+    """Cliente, gestor de un hueco y raíz de la biblioteca, con un conjunto de CartPole."""
+    gestor = GestorTrabajos(1)
+    ruta = _configs(tmp_path)
+    raiz = tmp_path / "biblioteca"
+    with TestClient(crear_app(ruta, gestor)) as cliente:
+        yield cliente, gestor, raiz
+    gestor.cerrar()
+
+
+def _seguir(cliente: TestClient, id_trabajo: str) -> list:
+    """Sigue el trabajo por el WebSocket hasta que el servidor cierra."""
+    with cliente.websocket_connect(f"/api/trabajos/{id_trabajo}") as ws:
+        mensajes, codigo = leer_hasta_cierre(ws)
+    assert codigo == 1000
+    return mensajes
+
+
+def _progresos(mensajes: list) -> list[dict]:
+    """Medidas de todos los progresos (historial al conectar y en directo)."""
+    historial = next(m for m in mensajes if isinstance(m, dict) and m["tipo"] == "historial")
+    return historial["progreso"] + [m["medidas"] for m in mensajes
+                                    if isinstance(m, dict) and m["tipo"] == "progreso"]
+
+
+def _en_curso(raiz: Path) -> list[str]:
+    carpeta = raiz / CARPETA_EN_CURSO
+    return sorted(p.name for p in carpeta.iterdir()) if carpeta.exists() else []
+
+
+@pytest.mark.parametrize("metodo", ["experto", "bc", "gail"])
+def test_entrenar_de_punta_a_punta(app, metodo):
+    cliente, gestor, raiz = app
+    datos = [_conjunto(raiz)] if metodo != "experto" else []
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": metodo, "datos": datos, "nombre": f"Mi {metodo}"})
+    assert respuesta.status_code == 201, respuesta.json()
+    trabajo = respuesta.json()
+    mensajes = _seguir(cliente, trabajo["id"])
+    final = mensajes[-1]
+    assert final["tipo"] == "estado" and final["trabajo"]["estado"] == "terminado", final
+    resultado = ResultadoEntrenamiento.model_validate(final["trabajo"]["resultado"])
+    assert resultado.modelo.nombre == f"Mi {metodo}" and not resultado.modelo.incompleto
+    assert resultado.semilla == trabajo["argumentos"]["semilla"]
+    assert _progresos(mensajes)  # al menos una iteración o época
+    # Guardado en la biblioteca, válido, y su carpeta en curso ya no está.
+    biblioteca = Biblioteca(raiz, entornos_gym(CONFIGS / "default.yaml"))
+    guardado = biblioteca.obtener(resultado.modelo.id)
+    assert guardado["tipo"] == metodo and guardado["valido"], guardado
+    assert guardado["origen"] == "dashboard" and guardado["entorno"] == "cartpole"
+    assert _en_curso(raiz) == []
+    if metodo != "experto":
+        # Por defecto, todas las de train: 4 de las 6 del conjunto (con sus splits).
+        assert trabajo["argumentos"]["cantidad"] == 4
+        assert resultado.resumen["datos_biblioteca"] == datos[0]
+
+
+def test_un_bc_por_la_api_es_el_del_trabajador(app, tmp_path):
+    """Con lo que resuelve la ruta (semilla y cantidad por defecto), el mismo modelo."""
+    cliente, gestor, raiz = app
+    datos = [_conjunto(raiz)]
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": "bc", "datos": datos, "cantidad": 2})
+    publicos = respuesta.json()["argumentos"]
+    final = gestor.esperar(respuesta.json()["id"], LIMITE)
+    directo = tarea_entrenar_bc({
+        "ruta_config": str(tmp_path / "configs" / "default.yaml"), "biblioteca": str(raiz),
+        "calidad_jpeg": 80, "entorno": "cartpole", "nombre": publicos["nombre"], "ajustes": {},
+        "semilla": publicos["semilla"], "vista": False,
+        "wandb": {"activo": False, "grupo": None}, "checkpoint": None, "datos": datos,
+        "cantidad": 2}, CanalFalso())
+    biblioteca = Biblioteca(raiz, entornos_gym(CONFIGS / "default.yaml"))
+
+    def pesos(id_modelo: str) -> dict:
+        ruta = biblioteca.ruta(id_modelo) / "politica.pt"
+        return torch.load(ruta, map_location="cpu", weights_only=True)["state_dict"]
+
+    por_api = pesos(final["resultado"]["modelo"]["id"])
+    por_trabajador = pesos(directo["modelo"]["id"])
+    assert por_api.keys() == por_trabajador.keys()
+    assert all(torch.equal(por_api[k], por_trabajador[k]) for k in por_api)
+    assert final["resultado"]["resumen"]["cantidad"] == directo["resumen"]["cantidad"] == 2
+
+
+def test_vista_y_finalizar_por_el_websocket(app):
+    cliente, gestor, raiz = app
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": "experto", "vista": True,
+        "ajustes": {"experto": {"pasos_totales": 10_000_000}}})
+    id_trabajo = respuesta.json()["id"]
+    with cliente.websocket_connect(f"/api/trabajos/{id_trabajo}") as ws:
+        leer_hasta(ws, lambda m: isinstance(m, bytes))
+        ws.send_json({"tipo": "vista", "activa": False})
+        leer_hasta(ws, lambda m: isinstance(m, dict) and m.get("tipo") == "progreso")
+        ws.send_json({"tipo": "finalizar"})
+        mensajes = leer_hasta(ws, es_estado("terminado"))
+        cerrar_y_esperar(ws, gestor)
+    resultado = ResultadoEntrenamiento.model_validate(mensajes[-1]["trabajo"]["resultado"])
+    assert resultado.modelo.incompleto
+    assert resultado.resumen["pasos"] < 10_000_000
+    assert _en_curso(raiz) == []
+
+
+def test_sin_hueco_espera_en_la_cola_con_su_carpeta_ya_creada(app):
+    cliente, gestor, raiz = app
+    ocupado = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden")
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": "cartpole",
+                                                          "metodo": "experto"})
+    assert respuesta.status_code == 201 and respuesta.json()["estado"] == "en_cola"
+    # Ya tiene su carpeta con los argumentos: si se apagara ahora, se podría retomar.
+    [carpeta] = _en_curso(raiz)
+    metodo, argumentos = leer_argumentos(raiz / CARPETA_EN_CURSO / carpeta)
+    assert metodo == "experto"
+    assert argumentos["semilla"] == respuesta.json()["argumentos"]["semilla"]
+    gestor.enviar_orden(ocupado["id"], {"tipo": "finalizar"})
+    assert gestor.esperar(respuesta.json()["id"], LIMITE)["estado"] == "terminado"
+    assert _en_curso(raiz) == []

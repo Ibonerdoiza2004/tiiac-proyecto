@@ -1,11 +1,16 @@
 """Rutas del Laboratorio: configuración del juego, esquema de hiperparámetros y crear
 sesiones y entrenamientos.
 
-Las que solo leen la configuración funcionan ya. Las de crear sesiones y
-entrenamientos validan la petición entera (con los mismos errores que tendrán) y
-responden 501 hasta que lleguen sus trabajadores (ramas laboratorio-jugar-api y
-laboratorio-entrenar-api). Seguir y controlar lo creado es común a todos los trabajos
-(rutas_trabajos.py).
+Las que solo leen la configuración y la de crear entrenamientos funcionan ya. Las de
+las sesiones validan la petición entera (con los mismos errores que tendrán) y
+responden 501 hasta que llegue su trabajador (rama laboratorio-jugar-api). Seguir y
+controlar lo creado es común a todos los trabajos (rutas_trabajos.py).
+
+Un entrenamiento lo hace su trabajador (src/training/trabajadores.py) en su propio
+proceso. Al encolarlo, la ruta le crea su carpeta en ``<biblioteca>/.en_curso/``
+(src/data/en_curso.py) con los argumentos, donde el trabajador guarda sus checkpoints:
+así, si se corta (también antes del primer checkpoint o mientras espera en la cola),
+se puede retomar con los mismos argumentos.
 """
 
 from __future__ import annotations
@@ -16,19 +21,22 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from src.app.ajustes import comprobar_ajustes, esquema_ajustes
-from src.app.contrato import (ConfiguracionJuegoApi, EntrenamientoCrear, EsquemaAjustesApi,
-                              MetodoEntrenamiento, ResultadoGuardadoApi, SesionCrear,
-                              SesionGuardar, TrabajoApi)
+from src.app.ajustes import comprobar_ajustes, esquema_ajustes, semilla_por_defecto
+from src.app.contrato import (ArgumentosEntrenamientoApi, ConfiguracionJuegoApi,
+                              EntrenamientoCrear, EsquemaAjustesApi, MetodoEntrenamiento,
+                              ResultadoGuardadoApi, SesionCrear, SesionGuardar, TrabajoApi)
 from src.app.estado_wandb import EstadoWandb
 from src.app.trabajos import GestorTrabajos, OperacionNoValida
-from src.data.biblioteca import Biblioteca, nombre_por_defecto
+from src.data.biblioteca import CARPETA_EN_CURSO, Biblioteca, nombre_por_defecto, nuevo_id
+from src.data.en_curso import borrar_en_curso, escribir_argumentos
 from src.utils.configuracion import TipoEntorno, resolver_configuracion
 
 PENDIENTE_JUGAR = ("Todavía no implementado: las sesiones llegan con la rama "
                    "laboratorio-jugar-api.")
-PENDIENTE_ENTRENAR = ("Todavía no implementado: los entrenamientos llegan con la rama "
-                      "laboratorio-entrenar-api.")
+# Las tareas del gestor, como texto: la API no importa src/training.
+TAREAS_ENTRENAMIENTO = {"experto": "src.training.trabajadores:tarea_entrenar_experto",
+                        "bc": "src.training.trabajadores:tarea_entrenar_bc",
+                        "gail": "src.training.trabajadores:tarea_entrenar_gail"}
 
 
 @lru_cache(maxsize=None)
@@ -86,6 +94,36 @@ def config_wandb(peticion: EntrenamientoCrear, dashboard: dict[str, Any]) -> dic
         return {"activo": False, "grupo": None}
     grupo = peticion.grupo or dashboard["wandb"]["grupo"].format(entorno=peticion.entorno.value)
     return {"activo": True, "grupo": grupo}
+
+
+def cantidad_efectiva(peticion: EntrenamientoCrear, biblioteca: Biblioteca,
+                      cfg: dict[str, Any]) -> int:
+    """Partidas de train que usará un BC o GAIL: las pedidas o, sin ellas, todas.
+
+    Cuenta las de los datos elegidos sin prepararlos (partidas_train), así que una
+    cantidad mayor se rechaza antes de encolar.
+
+    Args:
+        peticion: Petición de BC o GAIL, con los datos ya comprobados.
+        biblioteca: Índice de la biblioteca.
+        cfg: Configuración resuelta del entorno con los ajustes.
+
+    Raises:
+        HTTPException: 422 si los datos no dan para entrenar o la cantidad pasa de las
+            partidas de train.
+    """
+    # Al pedirlo: carga NumPy y Gymnasium, que la API no necesita para arrancar.
+    from src.data.seleccion import partidas_train  # noqa: PLC0415
+
+    try:
+        train = partidas_train(biblioteca, peticion.datos, cfg)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=f"datos: {error}") from error
+    if peticion.cantidad is not None and peticion.cantidad > train:
+        raise HTTPException(status_code=422, detail=(
+            f"cantidad: los datos elegidos tienen {train} partidas de train, no se pueden "
+            f"usar {peticion.cantidad}"))
+    return peticion.cantidad or train
 
 
 def comprobar_referencia(biblioteca: Biblioteca, id_elemento: str,
@@ -188,7 +226,13 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
     @router.post("/entrenamientos", response_model=TrabajoApi, status_code=201,
                  tags=["entrenamientos"])
     def crear_entrenamiento(peticion: EntrenamientoCrear) -> dict[str, Any]:
-        """Entrena un experto, un BC o un GAIL. Se sigue por /api/trabajos/{id}."""
+        """Entrena un experto, un BC o un GAIL y lo guarda en la biblioteca.
+
+        Espera en la cola si no hay hueco. Se sigue por el WebSocket /api/trabajos/{id}:
+        un progreso por iteración o época y, al final, el resultado
+        (ResultadoEntrenamiento). Sus ``argumentos`` llevan el nombre, la semilla, la
+        cantidad y el grupo de W&B que se usan (ArgumentosEntrenamientoApi).
+        """
         try:
             cfg = comprobar_ajustes(ruta_config, peticion.entorno, peticion.metodo,
                                     peticion.ajustes, dashboard)
@@ -199,14 +243,38 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                 comprobar_referencia(biblioteca, id_datos, "demostraciones", peticion.entorno)
             except ValueError as error:
                 raise no_valida(f"datos: {error}") from error
+        cantidad = None
+        if peticion.metodo != "experto":
+            cantidad = cantidad_efectiva(peticion, biblioteca, cfg)
         if peticion.wandb:
             try:
                 estado_wandb.exigir()
             except RuntimeError as error:
                 raise HTTPException(status_code=503, detail=str(error)) from error
-        # Lo recibirá el trabajador.
-        nombre_modelo(peticion, cfg["entorno"]["id"])
-        config_wandb(peticion, dashboard)
-        raise HTTPException(status_code=501, detail=PENDIENTE_ENTRENAR)
+        wandb = config_wandb(peticion, dashboard)
+        semilla = (peticion.semilla if peticion.semilla is not None
+                   else semilla_por_defecto(cfg, peticion.metodo))
+        publicos = ArgumentosEntrenamientoApi(
+            entorno=peticion.entorno, metodo=peticion.metodo,
+            nombre=nombre_modelo(peticion, cfg["entorno"]["id"]), ajustes=peticion.ajustes,
+            datos=peticion.datos, cantidad=cantidad, semilla=semilla, vista=peticion.vista,
+            wandb=wandb["activo"], grupo=wandb["grupo"]).model_dump(mode="json")
+        # Lo que recibe el trabajador, con las rutas del servidor: no sale de él. Lleva el
+        # nombre, la semilla y la cantidad ya resueltos, los que ve el navegador.
+        carpeta = biblioteca.raiz / CARPETA_EN_CURSO / nuevo_id()
+        argumentos = {"ruta_config": str(ruta_config), "biblioteca": str(biblioteca.raiz),
+                      "calidad_jpeg": dashboard["vista"]["calidad_jpeg"],
+                      "entorno": peticion.entorno.value, "nombre": publicos["nombre"],
+                      "ajustes": publicos["ajustes"], "semilla": semilla,
+                      "vista": peticion.vista, "wandb": wandb, "checkpoint": str(carpeta)}
+        if peticion.metodo != "experto":
+            argumentos |= {"datos": list(peticion.datos), "cantidad": cantidad}
+        escribir_argumentos(carpeta, peticion.metodo, argumentos)
+        try:
+            return gestor.crear("entrenamiento", TAREAS_ENTRENAMIENTO[peticion.metodo],
+                                argumentos, publicos=publicos)
+        except Exception:
+            borrar_en_curso(carpeta)
+            raise
 
     return router

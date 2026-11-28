@@ -217,3 +217,12 @@ def test_la_api_no_importa_el_entrenamiento() -> None:
     salida = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True,
                             text=True, check=True).stdout.strip()
     assert salida == "[]"
+
+
+def test_la_api_no_carga_pytorch_al_arrancar() -> None:
+    """Las rutas que lo necesitan (contar las partidas de train) lo cargan al pedirlo."""
+    codigo = ("import sys, src.app.api, src.app.__main__; "
+              "print(sorted(m for m in ('torch', 'src.data.seleccion') if m in sys.modules))")
+    salida = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True,
+                            text=True, check=True).stdout.strip()
+    assert salida == "[]"

@@ -82,14 +82,15 @@ from stable_baselines3.common.callbacks import BaseCallback
 
 from src.data.biblioteca import Biblioteca, agregar_nuevo
 from src.data.demostraciones import jugar_partida, retorno_partida
+from src.data.en_curso import borrar_en_curso, en_uso
 from src.data.entornos import crear_entorno
 from src.data.seleccion import preparar_datos
 from src.data.splits import SplitsDemostraciones, huella_archivo, validar_splits
 from src.data.tipos import Trayectoria
 from src.training.barrido import cargar_datos
 from src.training.bc import cargar_politica_bc, entrenar_bc_repeticion, guardar_bc_repeticion
-from src.training.checkpoints import (borrar_en_curso, comprobar_misma_config, en_uso,
-                                      escribir_checkpoint, preparar_en_curso)
+from src.training.checkpoints import (comprobar_misma_config, escribir_checkpoint,
+                                      preparar_en_curso)
 from src.training.evaluacion import config_evaluacion, predecir_accion
 from src.training.gail import cargar_gail, entrenar_gail, guardar_gail
 from src.training.trpo import cargar_experto, entrenar_experto, guardar_experto

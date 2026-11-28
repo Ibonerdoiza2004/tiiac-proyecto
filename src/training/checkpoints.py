@@ -1,8 +1,8 @@
 """Checkpoints de los entrenamientos del dashboard, para reanudar uno cortado.
 
-Cada entrenamiento con checkpoint tiene su carpeta, que elige quien lo lanza (dentro de
-``<biblioteca>/.en_curso/``, CARPETA_EN_CURSO en src/data/biblioteca.py), con dos
-archivos:
+Cada entrenamiento con checkpoint tiene su carpeta, que crea quien lo lanza (dentro de
+``<biblioteca>/.en_curso/``; src/data/en_curso.py, sin PyTorch, con lo que usa también
+la API), con dos archivos:
 
 - ``argumentos.json``: el método y los argumentos con los que empezó, para listar los
   que se pueden reanudar y relanzarlos tal cual.
@@ -22,20 +22,15 @@ from __future__ import annotations
 import json
 import os
 import pickle
-import shutil
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
 import torch
 
-from src.utils.archivos import turno_exclusivo
+from src.data.en_curso import ARCHIVO_ARGUMENTOS, escribir_argumentos, leer_argumentos
 from src.utils.procedencia import a_json
 
-ARCHIVO_ARGUMENTOS = "argumentos.json"
 ARCHIVO_CHECKPOINT = "checkpoint.pt"
-ARCHIVO_EN_USO = ".en_uso"
 FORMATO_CHECKPOINT = "tiiac-checkpoint"
 VERSION_CHECKPOINT = 1
 # Argumentos que definen el entrenamiento: para reanudar tienen que ser los mismos. Los
@@ -43,30 +38,6 @@ VERSION_CHECKPOINT = 1
 CLAVES_REANUDAR = ("entorno", "nombre", "ajustes", "semilla", "datos", "cantidad")
 # Partes de la configuración resuelta que pueden cambiar al reanudar.
 SECCIONES_LIBRES = ("wandb", "origen")
-
-
-class CarpetaOcupada(ValueError):
-    """Otro entrenamiento está usando la carpeta de checkpoints."""
-
-
-@contextmanager
-def en_uso(carpeta: Path) -> Iterator[None]:
-    """Reserva la carpeta de un entrenamiento mientras dura el bloque, sin esperar.
-
-    La crea si no existe. El cerrojo se suelta al salir del bloque, también si algo
-    falla, y si el proceso muere.
-
-    Raises:
-        CarpetaOcupada: Si otro entrenamiento (otro proceso u otro hilo) la está usando.
-    """
-    carpeta = Path(carpeta)
-    with ExitStack() as pila:
-        try:
-            pila.enter_context(turno_exclusivo(carpeta / ARCHIVO_EN_USO, esperar=False))
-        except BlockingIOError:
-            raise CarpetaOcupada(f"Ya hay un entrenamiento usando {carpeta}: espera a que "
-                                 "termine") from None
-        yield
 
 
 def _a_json(argumentos: dict[str, Any]) -> Any:
@@ -79,31 +50,26 @@ def preparar_en_curso(carpeta: Path, metodo: str,
     """Prepara la carpeta de un entrenamiento y devuelve su último checkpoint, si hay.
 
     Se llama con la carpeta reservada (en_uso). Si no tiene argumentos.json (es nueva,
-    o se cortó justo al crearla), los escribe y empieza de cero. Si los tiene, comprueba
-    que es del mismo método y con los mismos CLAVES_REANUDAR, y devuelve el checkpoint
-    (leer_checkpoint), o None si se cortó antes de guardar el primero.
+    o se cortó justo al crearla), los escribe y empieza de cero. Si los tiene (también
+    si los escribió la ruta al encolarlo), comprueba que es del mismo método y con los
+    mismos CLAVES_REANUDAR, y devuelve el checkpoint (leer_checkpoint), o None si
+    todavía no había guardado ninguno.
 
     Raises:
         ValueError: Si la carpeta es de otro entrenamiento, tiene un checkpoint sin sus
             argumentos o su contenido no vale.
     """
     carpeta = Path(carpeta)
-    ruta = carpeta / ARCHIVO_ARGUMENTOS
     actuales = _a_json(argumentos)
-    if not ruta.exists():
+    if not (carpeta / ARCHIVO_ARGUMENTOS).exists():
         if (carpeta / ARCHIVO_CHECKPOINT).exists():
             raise ValueError(f"{carpeta} tiene un checkpoint pero no sus argumentos: no se "
                              "sabe de qué entrenamiento es")
-        carpeta.mkdir(parents=True, exist_ok=True)
-        temporal = carpeta / f".{ARCHIVO_ARGUMENTOS}.tmp"
-        temporal.write_text(json.dumps({"metodo": metodo, "argumentos": actuales},
-                                       ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temporal, ruta)
+        escribir_argumentos(carpeta, metodo, actuales)
         return None
     try:
-        guardados = json.loads(ruta.read_text(encoding="utf-8"))
-        metodo_guardado, argumentos_guardados = guardados["metodo"], guardados["argumentos"]
-    except (OSError, ValueError, TypeError, KeyError) as error:
+        metodo_guardado, argumentos_guardados = leer_argumentos(carpeta)
+    except OSError as error:
         raise ValueError(f"{carpeta} no tiene un {ARCHIVO_ARGUMENTOS} válido: {error}") from error
     if metodo_guardado != metodo:
         raise ValueError(f"{carpeta} es de un entrenamiento de {metodo_guardado}, no de {metodo}")
@@ -165,9 +131,3 @@ def comprobar_misma_config(guardada: Any, actual: dict[str, Any]) -> None:
     if distintas:
         raise ValueError(f"La configuración cambió desde el checkpoint en {distintas}: no se "
                          "puede reanudar")
-
-
-def borrar_en_curso(carpeta: Path) -> None:
-    """Borra la carpeta de un entrenamiento terminado (nada si no existe)."""
-    if Path(carpeta).exists():
-        shutil.rmtree(carpeta)

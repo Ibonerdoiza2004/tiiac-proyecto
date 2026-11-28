@@ -456,6 +456,18 @@ def _origenes(biblioteca: Biblioteca, elementos: Sequence[Mapping[str, Any]],
     return origenes
 
 
+def _semilla_splits(cfg: Mapping[str, Any]) -> int:
+    """Semilla del reparto de un combinado: la de los splits de la E1, la segunda de
+    semillas_independientes(demostraciones.semilla, 2)."""
+    return semillas_independientes(validar_semilla(config_demostraciones(cfg)["semilla"]), 2)[1]
+
+
+def _usa_sus_splits(elementos: Sequence[Mapping[str, Any]]) -> bool:
+    """Si se entrena con los splits del propio elemento: un solo conjunto que los tiene."""
+    return (len(elementos) == 1 and elementos[0]["detalles"].get("tipo") == "conjunto"
+            and bool(elementos[0]["detalles"].get("splits")))
+
+
 def preparar_datos(biblioteca: Biblioteca, ids: Sequence[str], cfg: Mapping[str, Any]) -> str:
     """Conjunto con splits con el que se entrena una petición de BC o GAIL.
 
@@ -487,12 +499,10 @@ def preparar_datos(biblioteca: Biblioteca, ids: Sequence[str], cfg: Mapping[str,
     entorno, gym = cfg["origen"]["entorno"], cfg["entorno"]["id"]
     ids = _comprobar_ids(ids)
     elementos = [_elemento_datos(biblioteca, i, entorno) for i in ids]
-    if (len(elementos) == 1 and elementos[0]["detalles"].get("tipo") == "conjunto"
-            and elementos[0]["detalles"].get("splits")):
+    if _usa_sus_splits(elementos):
         return elementos[0]["id"]
     proporcion = proporcion_validacion(cfg)
-    semilla_splits = semillas_independientes(
-        validar_semilla(config_demostraciones(cfg)["semilla"]), 2)[1]
+    semilla_splits = _semilla_splits(cfg)
     espacios = espacios_entorno(dict(cfg))
     with turno_exclusivo(biblioteca.raiz / ARCHIVO_CERROJO_COMBINADOS):
         partidas, metadatos = combinar_demostraciones(_origenes(biblioteca, elementos, espacios),
@@ -533,8 +543,17 @@ def resumen_seleccion(biblioteca: Biblioteca, ids: Sequence[str],
     Raises:
         ValueError: Como preparar_datos.
     """
+    elementos = [_elemento_datos(biblioteca, i, entorno) for i in _comprobar_ids(ids)]
+    pasos_de = _pasos_por_identidad(biblioteca, elementos)
+    return {"partidas": len(pasos_de), "pares": sum(pasos_de.values())}
+
+
+def _pasos_por_identidad(biblioteca: Biblioteca, elementos: Sequence[Mapping[str, Any]],
+                         ) -> dict[tuple[str, int], int]:
+    """Pasos de cada partida elegida, por su identidad original (identidades_originales),
+    leyendo solo los manifiestos."""
     pasos_de: dict[tuple[str, int], int] = {}
-    for elemento in (_elemento_datos(biblioteca, i, entorno) for i in _comprobar_ids(ids)):
+    for elemento in elementos:
         npz, elegidas = _npz_de(biblioteca, elemento)
         resumen = resumen_demostraciones(npz)
         pasos = resumen["pasos_por_partida"]
@@ -542,7 +561,43 @@ def resumen_seleccion(biblioteca: Biblioteca, ids: Sequence[str],
         identidades = identidades_originales(resumen["metadatos"], huella_archivo(npz),
                                              elegidas)
         pasos_de.update({identidades[i]: pasos[i] for i in elegidas})
-    return {"partidas": len(pasos_de), "pares": sum(pasos_de.values())}
+    return pasos_de
+
+
+def partidas_train(biblioteca: Biblioteca, ids: Sequence[str], cfg: Mapping[str, Any]) -> int:
+    """Cuántas partidas de train tendrán los datos de una petición, sin preparar nada.
+
+    Es el tamaño de ``train`` del conjunto que daría preparar_datos, sin combinar,
+    cargar las partidas ni guardar nada: con un solo conjunto con splits, el de sus
+    splits; si no, el de repartir_combinado con las mismas partidas sin repetir (por su
+    identidad original), proporción y semilla, que solo depende de cuántas hay de cada
+    NPZ original. Sirve para rechazar una ``cantidad`` mayor antes de encolar.
+
+    Args:
+        biblioteca: Índice de la biblioteca.
+        ids: Conjuntos y subconjuntos elegidos.
+        cfg: Configuración resuelta del entorno, como en preparar_datos.
+
+    Raises:
+        ValueError: Como preparar_datos, o si hay menos de dos partidas para combinar.
+    """
+    entorno = cfg["origen"]["entorno"]
+    elementos = [_elemento_datos(biblioteca, i, entorno) for i in _comprobar_ids(ids)]
+    if _usa_sus_splits(elementos):
+        carpeta = biblioteca.ruta(elementos[0]["id"])
+        npz = carpeta / ARCHIVO_DEMOSTRACIONES
+        ids_npz = list(resumen_demostraciones(npz)["pasos_por_partida"])
+        return len(cargar_splits(carpeta / ARCHIVO_SPLITS, huella_archivo(npz), ids_npz).train)
+    proporcion, semilla = proporcion_validacion(cfg), _semilla_splits(cfg)
+    identidades = sorted(_pasos_por_identidad(biblioteca, elementos))
+    metadatos = {"fuente": "combinado",
+                 "partidas": [{"id_episodio": nuevo, "huella_dataset": huella,
+                               "id_original": original}
+                              for nuevo, (huella, original) in enumerate(identidades)]}
+    # Sin NPZ guardado: la huella solo la piden los splits, y la de la selección vale.
+    splits = repartir_combinado(metadatos, clave_seleccion(metadatos, proporcion, semilla),
+                                proporcion, crear_generador(semilla))
+    return len(splits.train)
 
 
 def retornos_train(biblioteca: Biblioteca, id_conjunto: str) -> list[float]:

@@ -24,7 +24,7 @@ from src.data.demostraciones import (cargar_demostraciones, fuente_demostracione
 from src.data.seleccion import (FORMATO_SUBCONJUNTO, VERSION_SUBCONJUNTO, cargar_subconjunto,
                                 clave_seleccion, combinar_demostraciones,
                                 comprobar_subconjunto, crear_subconjunto,
-                                identidades_originales, preparar_datos,
+                                identidades_originales, partidas_train, preparar_datos,
                                 proporcion_validacion, repartir_combinado, resumen_seleccion,
                                 retornos_train)
 from src.data.splits import (cargar_splits, crear_splits, guardar_splits, huella_archivo,
@@ -803,3 +803,85 @@ def test_las_partidas_de_un_combinado_recuperan_su_id_original(biblioteca):
     de_ab = preparar_datos(biblioteca, [a, b], _cfg())
     assert resumen_seleccion(biblioteca, [de_ab, b], "cartpole")["partidas"] == 6
     assert preparar_datos(biblioteca, [de_ab, b], _cfg()) == de_ab
+
+
+# --- partidas de train sin preparar los datos ------------------------------------------------
+
+def _train_preparado(biblioteca: Biblioteca, ids, cfg) -> int:
+    """Partidas de train del conjunto que da preparar_datos de verdad."""
+    carpeta = biblioteca.ruta(preparar_datos(biblioteca, ids, cfg))
+    npz = carpeta / "demostraciones.npz"
+    ids_npz = list(resumen_demostraciones(npz)["pasos_por_partida"])
+    return len(cargar_splits(carpeta / "splits.json", huella_archivo(npz), ids_npz).train)
+
+
+def _seleccion(biblioteca: Biblioteca, caso: str) -> list[str]:
+    """Datos de cada caso: conjuntos con y sin splits, subconjuntos, combinados y mezclas."""
+    if caso.startswith("splits"):
+        return [_anadir_cartpole(biblioteca, {i: 3 + i for i in range(int(caso[6:]))},
+                                 splits=True)]
+    if caso.startswith("solo"):
+        return [_anadir_cartpole(biblioteca, {i: 3 + i for i in range(int(caso[4:]))})]
+    a = _anadir_cartpole(biblioteca, {0: 3, 1: 4, 2: 5, 3: 6, 4: 7})
+    b = _anadir_cartpole(biblioteca, {0: 6, 1: 7}, base=0.2)
+    if caso == "subconjunto":
+        return [crear_subconjunto(biblioteca, a, [1, 3, 4], "s")["id"]]
+    if caso == "dos":
+        return [a, b]
+    if caso == "sub_y_su_conjunto":
+        return [crear_subconjunto(biblioteca, a, [0, 1], "s")["id"], a, b]
+    if caso == "combinado_y_original":
+        return [preparar_datos(biblioteca, [a, b], _cfg()), a]
+    if caso == "sub_de_combinado":
+        combinado = preparar_datos(biblioteca, [a, b], _cfg())
+        return [crear_subconjunto(biblioteca, combinado, [0, 4, 6], "s")["id"], b]
+    raise AssertionError(caso)
+
+
+CASOS_TRAIN = ["splits3", "splits6", "splits9", "solo2", "solo3", "solo4", "solo5", "solo8",
+               "subconjunto", "dos", "sub_y_su_conjunto", "combinado_y_original",
+               "sub_de_combinado"]
+
+
+@pytest.mark.parametrize("validacion", [5, 1, 10])
+@pytest.mark.parametrize("caso", CASOS_TRAIN)
+def test_partidas_train_son_las_de_preparar_los_datos(biblioteca, caso, validacion):
+    """Con la proporción de CartPole (1/3), una menor (1/11, como redondea a 0 en los
+    pequeños, fuerza a completar validación) y una mayor (2/3)."""
+    cfg = _cfg()
+    cfg["demostraciones"]["partidas_validacion"] = validacion
+    ids = _seleccion(biblioteca, caso)
+    antes = {e["id"] for e in biblioteca.listar()}
+    esperado = partidas_train(biblioteca, ids, cfg)
+    assert {e["id"] for e in biblioteca.listar()} == antes  # no crea nada
+    assert esperado == _train_preparado(biblioteca, ids, cfg)
+
+
+def test_partidas_train_no_carga_las_partidas(biblioteca, monkeypatch):
+    from src.data import seleccion
+
+    ids = [_anadir_cartpole(biblioteca, {0: 3, 1: 4, 2: 5}),
+           _anadir_cartpole(biblioteca, {0: 3, 1: 4, 2: 5}, base=0.2, splits=True)]
+
+    def prohibido(*_args, **_kwargs):
+        raise AssertionError("no debería cargar las partidas")
+
+    monkeypatch.setattr(seleccion, "cargar_demostraciones", prohibido)
+    monkeypatch.setattr(seleccion, "cargar_subconjunto", prohibido)
+    assert partidas_train(biblioteca, ids, _cfg()) == 4
+    assert partidas_train(biblioteca, ids[1:], _cfg()) == 2
+
+
+def test_partidas_train_rechaza_lo_mismo_que_preparar(biblioteca):
+    conjunto = _anadir_cartpole(biblioteca, {0: 3, 1: 4})
+    roto = agregar_nuevo(biblioteca.raiz, "cartpole", "demostraciones", "roto", "dashboard",
+                         lambda c: (c / "demostraciones.npz").write_bytes(b"no"))["id"]
+    una = _anadir_cartpole(biblioteca, {0: 3})
+    casos = [([], "al menos un conjunto"), ([conjunto, conjunto], "repetidos"),
+             (["b" * 12], "No existen"), ([roto], "no son válidas"),
+             ([una], "al menos dos partidas")]
+    for ids, mensaje in casos:
+        with pytest.raises(ValueError, match=mensaje):
+            partidas_train(biblioteca, ids, _cfg())
+        with pytest.raises(ValueError, match=mensaje):
+            preparar_datos(biblioteca, ids, _cfg())

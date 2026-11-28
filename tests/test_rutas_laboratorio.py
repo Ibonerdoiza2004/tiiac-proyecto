@@ -1,11 +1,15 @@
 """Tests del contrato (src/app/contrato.py) y de las rutas del Laboratorio
 (src/app/rutas_laboratorio.py): configuración del juego, esquema de ajustes y crear
-sesiones y entrenamientos (que validan y responden 501 hasta sus ramas -api).
+sesiones (que validan y responden 501 hasta laboratorio-jugar-api) y entrenamientos.
+
+Aquí los entrenamientos se encolan con una tarea de juguete (tareas_de_juguete): se
+prueba lo que hace la ruta. Los de verdad, de punta a punta, en test_rutas_entrenar.py.
 """
 
 from __future__ import annotations
 
 import itertools
+import json
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,9 +22,10 @@ from test_biblioteca import escribir_archivos
 from src.app.ajustes import METODOS, cargar_dashboard, esquema_ajustes
 from src.app.api import crear_app
 from src.app.contrato import ORDENES_POR_TIPO, validar_orden
-from src.app.rutas_laboratorio import PENDIENTE_ENTRENAR, PENDIENTE_JUGAR, fps_entorno
-from src.app.trabajos import GestorTrabajos
-from src.data.biblioteca import ARCHIVOS, agregar, crear_ficha, nuevo_id
+from src.app import rutas_laboratorio
+from src.app.rutas_laboratorio import PENDIENTE_JUGAR, TAREAS_ENTRENAMIENTO, fps_entorno
+from src.app.trabajos import GestorTrabajos, OperacionNoValida
+from src.data.biblioteca import ARCHIVOS, CARPETA_EN_CURSO, agregar, crear_ficha, nuevo_id
 from src.utils.configuracion import TipoEntorno, resolver_configuracion
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -49,6 +54,13 @@ def elemento(raiz: Path, tipo: str, entorno: str, valido: bool = True) -> str:
     if not valido:
         (carpeta / ARCHIVOS[tipo][0]).unlink()
     return ficha["id"]
+
+
+@pytest.fixture(autouse=True)
+def tareas_de_juguete(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Los entrenamientos se encolan con una tarea que termina al momento."""
+    monkeypatch.setattr(rutas_laboratorio, "TAREAS_ENTRENAMIENTO",
+                        dict.fromkeys(TAREAS_ENTRENAMIENTO, "tareas_app:esperar"))
 
 
 @pytest.fixture
@@ -274,13 +286,186 @@ def test_guardar_con_un_cuerpo_que_no_vale(cliente_y_gestor, cuerpo) -> None:
     {"entorno": "cartpole", "metodo": "bc", "datos": ["@"], "cantidad": 1},
     {"entorno": "cartpole", "metodo": "gail", "datos": ["@"], "cantidad": None},
 ])
-def test_un_entrenamiento_valido_responde_501_hasta_su_rama(cliente, raiz, cuerpo) -> None:
+def test_un_entrenamiento_valido_se_encola(cliente, raiz, cuerpo) -> None:
     if "datos" in cuerpo:
         cuerpo = {**cuerpo, "datos": [elemento(raiz, "demostraciones", cuerpo["entorno"])
                                       for _ in cuerpo["datos"]]}
     respuesta = cliente.post("/api/entrenamientos", json=cuerpo)
-    assert respuesta.status_code == 501
-    assert respuesta.json() == {"detail": PENDIENTE_ENTRENAR}
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["tipo"] == "entrenamiento"
+
+
+@pytest.fixture
+def encolados(cliente_y_gestor, monkeypatch) -> list[dict]:
+    """Lo que la ruta pasa a gestor.crear en cada entrenamiento que encola."""
+    gestor = cliente_y_gestor[1]
+    llamadas: list[dict] = []
+    original = gestor.crear
+
+    def espia(tipo, tarea, argumentos=None, interactivo=False, publicos=None):
+        llamadas.append({"tipo": tipo, "tarea": tarea, "argumentos": argumentos,
+                         "interactivo": interactivo, "publicos": publicos})
+        return original(tipo, tarea, argumentos, interactivo=interactivo, publicos=publicos)
+
+    monkeypatch.setattr(gestor, "crear", espia)
+    return llamadas
+
+
+def _en_curso(raiz: Path) -> list[str]:
+    """Carpetas de entrenamientos en curso de la biblioteca."""
+    carpeta = raiz / CARPETA_EN_CURSO
+    return sorted(p.name for p in carpeta.iterdir()) if carpeta.exists() else []
+
+
+@pytest.mark.parametrize("metodo", METODOS)
+def test_lo_que_recibe_el_trabajador_y_lo_que_ve_el_navegador(cliente, raiz, encolados,
+                                                              metodo) -> None:
+    from src.app.contrato import ArgumentosEntrenamientoApi
+    from src.data.en_curso import leer_argumentos
+    from src.training.trabajadores import (ARGUMENTOS_POR_METODO,
+                                           comprobar_argumentos_entrenamiento)
+
+    datos = [elemento(raiz, "demostraciones", "cartpole")] if metodo != "experto" else []
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": metodo, "datos": datos, "vista": metodo != "bc",
+        "ajustes": {metodo if metodo != "experto" else "experto": {}}})
+    assert respuesta.status_code == 201, respuesta.json()
+    [llamada] = encolados
+    assert llamada["tipo"] == "entrenamiento" and llamada["interactivo"] is False
+    assert respuesta.json()["interactivo"] is False
+    # El trabajador recibe justo sus argumentos, y valen.
+    argumentos = llamada["argumentos"]
+    assert set(argumentos) == ARGUMENTOS_POR_METODO[metodo]
+    comprobar_argumentos_entrenamiento(argumentos, metodo)
+    cfg = resolver_configuracion(CONFIG, "cartpole")
+    semilla = (cfg["experto"]["semilla"] if metodo == "experto"
+               else cfg["experimento"]["semilla_repeticiones"])
+    assert argumentos["semilla"] == semilla
+    assert argumentos["calidad_jpeg"] == DASHBOARD["vista"]["calidad_jpeg"]
+    assert argumentos["biblioteca"] == str(raiz)
+    assert Path(argumentos["ruta_config"]).name == "default.yaml"
+    assert argumentos["wandb"] == {"activo": False, "grupo": None}
+    assert argumentos["vista"] is (metodo != "bc")
+    # Su carpeta, en .en_curso, con los argumentos ya escritos.
+    carpeta = Path(argumentos["checkpoint"])
+    assert carpeta.parent == raiz / CARPETA_EN_CURSO
+    assert leer_argumentos(carpeta) == (metodo, argumentos)
+    # El navegador ve los efectivos, sin rutas del servidor.
+    publicos = respuesta.json()["argumentos"]
+    assert publicos == llamada["publicos"]
+    ArgumentosEntrenamientoApi.model_validate(publicos)
+    assert publicos == {
+        "entorno": "cartpole", "metodo": metodo, "nombre": argumentos["nombre"],
+        "ajustes": argumentos["ajustes"], "datos": datos,
+        # Las 2 partidas de los datos de prueba: 1 a train y 1 a validación.
+        "cantidad": None if metodo == "experto" else 1,
+        "semilla": semilla, "vista": metodo != "bc", "wandb": False, "grupo": None}
+    assert argumentos.get("cantidad") == publicos["cantidad"]
+    assert publicos["nombre"].startswith(
+        {"experto": "Experto", "bc": "BC", "gail": "GAIL"}[metodo] + " · CartPole · ")
+    assert str(raiz) not in json.dumps(publicos) and "default.yaml" not in json.dumps(publicos)
+
+
+def test_la_calidad_de_la_vista_sale_del_dashboard(tmp_path, monkeypatch) -> None:
+    ruta = configs_con_biblioteca(tmp_path)
+    dashboard = ruta.parent / "dashboard.yaml"
+    dashboard.write_text(dashboard.read_text(encoding="utf-8").replace(
+        "calidad_jpeg: 80", "calidad_jpeg: 30"), encoding="utf-8")
+    gestor = GestorTrabajos(1)
+    creados = []
+    original = gestor.crear
+    monkeypatch.setattr(gestor, "crear", lambda tipo, tarea, argumentos, **k: (
+        creados.append(argumentos), original(tipo, tarea, argumentos, **k))[1])
+    with TestClient(crear_app(ruta, gestor)) as cliente:
+        assert cliente.post("/api/entrenamientos", json={
+            "entorno": "cartpole", "metodo": "experto", "vista": True}).status_code == 201
+    gestor.cerrar()
+    assert creados[0]["calidad_jpeg"] == 30
+
+
+def test_lo_que_pide_el_usuario_llega_tal_cual(cliente, raiz, encolados) -> None:
+    from test_trabajadores import _conjunto
+
+    datos = [_conjunto(raiz, 6, splits=False)]
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": "gail", "datos": datos, "cantidad": 2,
+        "semilla": 0, "nombre": "  Mi GAIL ", "ajustes": {"gail": {"iteraciones": 3}}})
+    assert respuesta.status_code == 201, respuesta.json()
+    argumentos = encolados[0]["argumentos"]
+    assert argumentos["semilla"] == 0 and argumentos["nombre"] == "Mi GAIL"
+    assert argumentos["cantidad"] == 2 and argumentos["datos"] == datos
+    assert argumentos["ajustes"] == {"gail": {"iteraciones": 3}}
+    publicos = respuesta.json()["argumentos"]
+    assert (publicos["semilla"], publicos["nombre"], publicos["cantidad"]) == (0, "Mi GAIL", 2)
+
+
+def test_cada_entrenamiento_tiene_su_carpeta(cliente, raiz, encolados) -> None:
+    for _ in range(3):
+        assert cliente.post("/api/entrenamientos", json={
+            "entorno": "cartpole", "metodo": "experto"}).status_code == 201
+    carpetas = [Path(e["argumentos"]["checkpoint"]).name for e in encolados]
+    assert len(set(carpetas)) == 3 and _en_curso(raiz) == sorted(carpetas)
+
+
+@pytest.mark.parametrize("metodo", ["bc", "gail"])
+def test_una_cantidad_mayor_que_train_da_422_sin_encolar(cliente, raiz, encolados,
+                                                         metodo) -> None:
+    from test_trabajadores import _conjunto
+
+    # Con sus splits (4 de train) y combinado con otro (2 más de train, 1 a validación).
+    con_splits = _conjunto(raiz, 6)
+    otro = elemento(raiz, "demostraciones", "cartpole")
+    for datos, train in (([con_splits], 4), ([con_splits, otro], 5)):
+        respuesta = cliente.post("/api/entrenamientos", json={
+            "entorno": "cartpole", "metodo": metodo, "datos": datos, "cantidad": train + 1})
+        assert respuesta.status_code == 422
+        assert respuesta.json()["detail"] == (f"cantidad: los datos elegidos tienen {train} "
+                                              f"partidas de train, no se pueden usar {train + 1}")
+        assert encolados == [] and _en_curso(raiz) == []
+    for datos, train in (([con_splits], 4), ([con_splits, otro], 5)):
+        respuesta = cliente.post("/api/entrenamientos", json={
+            "entorno": "cartpole", "metodo": metodo, "datos": datos, "cantidad": train})
+        assert respuesta.status_code == 201
+        assert respuesta.json()["argumentos"]["cantidad"] == train
+
+
+def test_unos_datos_con_una_sola_partida_dan_422(cliente, raiz, encolados) -> None:
+    from src.data.biblioteca import Biblioteca
+    from src.data.seleccion import crear_subconjunto
+
+    conjunto = elemento(raiz, "demostraciones", "cartpole")
+    sub = crear_subconjunto(Biblioteca(raiz, GYM), conjunto, [0], "una")["id"]
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": "bc", "datos": [sub]})
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"].startswith("datos: Hacen falta al menos dos partidas")
+    assert encolados == [] and _en_curso(raiz) == []
+
+
+def test_si_no_se_puede_encolar_no_queda_su_carpeta(cliente_y_gestor, raiz,
+                                                    monkeypatch) -> None:
+    cliente, gestor = cliente_y_gestor
+
+    def falla(*_args, **_kwargs):
+        raise OperacionNoValida("El gestor está cerrado")
+
+    monkeypatch.setattr(gestor, "crear", falla)
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": "cartpole",
+                                                          "metodo": "experto"})
+    assert respuesta.status_code == 409
+    assert _en_curso(raiz) == []
+
+
+def test_las_tareas_son_las_de_los_trabajadores() -> None:
+    import importlib
+
+    from src.training import trabajadores
+    esperadas = {"experto": trabajadores.tarea_entrenar_experto,
+                 "bc": trabajadores.tarea_entrenar_bc, "gail": trabajadores.tarea_entrenar_gail}
+    assert set(TAREAS_ENTRENAMIENTO) == set(METODOS)
+    for metodo, tarea in TAREAS_ENTRENAMIENTO.items():
+        modulo, funcion = tarea.split(":")
+        assert getattr(importlib.import_module(modulo), funcion) is esperadas[metodo]
 
 
 @pytest.mark.parametrize("cuerpo, mensaje", [
@@ -291,14 +476,15 @@ def test_un_entrenamiento_valido_responde_501_hasta_su_rama(cliente, raiz, cuerp
     ({"entorno": "cartpole", "metodo": "gail", "datos": ["a"],
       "ajustes": {"gail": {"recompensa": "otra"}}}, "gail.recompensa"),
 ])
-def test_entrenamiento_con_ajustes_que_no_valen(cliente, cuerpo, mensaje) -> None:
+def test_entrenamiento_con_ajustes_que_no_valen(cliente, raiz, cuerpo, mensaje) -> None:
     respuesta = cliente.post("/api/entrenamientos", json=cuerpo)
     assert respuesta.status_code == 422
     assert mensaje in respuesta.json()["detail"]
+    assert _en_curso(raiz) == []
 
 
 @pytest.mark.parametrize("entorno, metodo, ajustes, mensaje", [
-    # Cada campo en su rango, pero el entrenador lo rechaza (regresión: llegaban al 501).
+    # Cada campo en su rango, pero el entrenador lo rechaza (regresión: se aceptaban).
     ("cartpole", "bc", {"bc": {"learning_rate": 0}}, "bc.learning_rate debe ser un real positivo"),
     ("cartpole", "gail", {"trpo": {"gamma": 0}}, "trpo.gamma no es válido"),
     ("cartpole", "gail", {"trpo": {"n_entornos": 3}},
@@ -328,7 +514,7 @@ def test_bc_sin_normalizar_no_mira_el_epsilon(cliente, raiz) -> None:
     respuesta = cliente.post("/api/entrenamientos", json={
         "entorno": "cartpole", "metodo": "bc", "datos": datos,
         "ajustes": {"bc": {"normalizar_observaciones": False, "epsilon_normalizacion": 0}}})
-    assert respuesta.status_code == 501
+    assert respuesta.status_code == 201
 
 
 @pytest.mark.parametrize("objetivo", [10**20, 1e20, -10**20])
@@ -338,7 +524,7 @@ def test_un_objetivo_enorme_no_da_500(cliente, objetivo) -> None:
     respuesta = cliente.post("/api/entrenamientos", json={
         "entorno": "mountaincar", "metodo": "experto",
         "ajustes": {"experto": {"retorno_objetivo": objetivo}}})
-    assert respuesta.status_code == 501
+    assert respuesta.status_code == 201
 
 
 def test_un_objetivo_que_no_cabe_en_un_float_da_422(cliente) -> None:
@@ -611,10 +797,11 @@ def test_entrenar_con_wandb_sin_sesion_da_503_con_el_motivo() -> None:
         respuesta = cliente.post("/api/entrenamientos", json=ENTRENAR_CON_WANDB)
         assert respuesta.status_code == 503
         assert "la clave no vale" in respuesta.json()["detail"]
+        assert gestor.listar() == []
         assert "wandb login" in respuesta.json()["detail"]
         # Sin W&B no hace falta sesión.
         assert cliente.post("/api/entrenamientos",
-                            json={**ENTRENAR_CON_WANDB, "wandb": False}).status_code == 501
+                            json={**ENTRENAR_CON_WANDB, "wandb": False}).status_code == 201
     gestor.cerrar()
 
 
@@ -622,8 +809,13 @@ def test_entrenar_con_wandb_con_sesion_sigue_adelante() -> None:
     cliente, gestor = _cliente_wandb(ComprobacionFalsa(None))
     with cliente:
         _esperar_comprobado(cliente)
+        grupos = []
         for cuerpo in (ENTRENAR_CON_WANDB, {**ENTRENAR_CON_WANDB, "grupo": "mis-pruebas.1"}):
-            assert cliente.post("/api/entrenamientos", json=cuerpo).status_code == 501
+            respuesta = cliente.post("/api/entrenamientos", json=cuerpo)
+            assert respuesta.status_code == 201
+            assert respuesta.json()["argumentos"]["wandb"] is True
+            grupos.append(respuesta.json()["argumentos"]["grupo"])
+        assert grupos == ["dashboard-cartpole", "mis-pruebas.1"]
     gestor.cerrar()
 
 
