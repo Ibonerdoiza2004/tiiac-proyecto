@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import shutil
 import signal
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -105,7 +106,12 @@ def test_entrenar_de_punta_a_punta(app, metodo):
     resultado = ResultadoEntrenamiento.model_validate(final["trabajo"]["resultado"])
     assert resultado.modelo.nombre == f"Mi {metodo}" and not resultado.modelo.incompleto
     assert resultado.semilla == trabajo["argumentos"]["semilla"]
-    assert _progresos(mensajes)  # al menos una iteración o época
+    progresos = _progresos(mensajes)
+    unidad = "epoca" if metodo == "bc" else "iteracion"
+    assert [p[unidad] for p in progresos] == list(range(1, len(progresos) + 1))
+    assert all(isinstance(p["paso"], int) for p in progresos)
+    seccion = {"experto": "trpo/", "gail": "discriminador/", "bc": "bc/train/perdida"}[metodo]
+    assert all(any(clave.startswith(seccion) for clave in p) for p in progresos)
     # Guardado en la biblioteca, válido, y su carpeta en curso ya no está.
     biblioteca = Biblioteca(raiz, entornos_gym(CONFIGS / "default.yaml"))
     guardado = biblioteca.obtener(resultado.modelo.id)
@@ -182,9 +188,11 @@ def test_sin_hueco_espera_en_la_cola_con_su_carpeta_ya_creada(app):
 
 @pytest.mark.parametrize("metodo, ajustes, unidad", [
     ("bc", {"bc": {"epocas_maximas": 100_000, "paciencia": 100_000}}, "epoca"),
-    ("experto", {"experto": {"pasos_totales": 10_000_000}}, "iteracion")])
+    ("experto", {"experto": {"pasos_totales": 10_000_000}}, "iteracion"),
+    ("gail", {"gail": {"iteraciones": 100_000}}, "iteracion")])
 def test_un_cortado_se_lista_y_se_reanuda_por_la_api(app, metodo, ajustes, unidad):
-    """Un corte de verdad (el proceso muere) y la reanudación desde su checkpoint."""
+    """Un corte de verdad (el proceso muere) y la reanudación desde su checkpoint; el
+    experto y GAIL, con la vista encendida al reanudar."""
     cliente, gestor, raiz = app
     datos = [_conjunto(raiz)] if metodo != "experto" else []
     respuesta = cliente.post("/api/entrenamientos", json={
@@ -196,16 +204,21 @@ def test_un_cortado_se_lista_y_se_reanuda_por_la_api(app, metodo, ajustes, unida
     [cortado] = cliente.get("/api/entrenamientos/cortados").json()
     assert cortado["id"] == primero["argumentos"]["en_curso"] and cortado["checkpoint"]
     assert cortado["argumentos"] == primero["argumentos"]
-    respuesta = cliente.post(f"/api/entrenamientos/cortados/{cortado['id']}/reanudar", json={})
+    vista = metodo != "bc"
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{cortado['id']}/reanudar",
+                             json={"vista": vista})
     assert respuesta.status_code == 201, respuesta.json()
     otro = respuesta.json()
-    assert otro["argumentos"] == primero["argumentos"]
+    assert otro["argumentos"] == {**primero["argumentos"], "vista": vista}
     assert cliente.get("/api/entrenamientos/cortados").json() == []  # ya no está cortado
     guardadas = len(gestor.historial(primero["id"]))
     esperar_hasta(lambda: len(gestor.historial(otro["id"])) >= guardadas + 1, LIMITE)
+    if vista:
+        esperar_hasta(lambda: gestor.ultima_imagen(otro["id"]) is not None, LIMITE)
     gestor.enviar_orden(otro["id"], {"tipo": "finalizar"})
     final = gestor.esperar(otro["id"], LIMITE)
     assert final["estado"] == "terminado", final["error"]
+    assert (gestor.ultima_imagen(otro["id"]) is not None) is vista
     resultado = ResultadoEntrenamiento.model_validate(final["resultado"])
     assert resultado.modelo.incompleto and resultado.resumen["reanudado_desde"]
     historial = gestor.historial(otro["id"])
@@ -252,3 +265,56 @@ def test_apagar_conserva_el_checkpoint_y_se_retoma_al_volver(tmp_path):
     assert final["estado"] == "terminado", final["error"]
     assert final["resultado"]["resumen"]["reanudado_desde"]
     assert not carpeta.exists()
+
+
+def test_pausar_y_reanudar_por_la_api_da_el_mismo_experto(app):
+    """Pausar detiene el proceso tal cual: sale el mismo modelo que sin pausa (los dos
+    con un hilo de PyTorch, en el gestor)."""
+    from src.training.trpo import huella_politica
+
+    cliente, gestor, raiz = app
+    cuerpo = {"entorno": "cartpole", "metodo": "experto",
+              "ajustes": {"experto": {"pasos_totales": 5000}}}
+    sin_pausa = cliente.post("/api/entrenamientos", json=cuerpo).json()
+    sin_pausa = gestor.esperar(sin_pausa["id"], LIMITE)
+    con_pausa = cliente.post("/api/entrenamientos", json=cuerpo).json()
+    esperar_hasta(lambda: len(gestor.historial(con_pausa["id"])) >= 2, LIMITE)
+    assert cliente.post(f"/api/trabajos/{con_pausa['id']}/pausar").json()["estado"] == "pausado"
+    pausadas = len(gestor.historial(con_pausa["id"]))
+    time.sleep(0.5)
+    assert len(gestor.historial(con_pausa["id"])) == pausadas  # no avanza en pausa
+    assert cliente.post(f"/api/trabajos/{con_pausa['id']}/reanudar").status_code == 200
+    con_pausa = gestor.esperar(con_pausa["id"], LIMITE)
+    assert con_pausa["estado"] == sin_pausa["estado"] == "terminado"
+    biblioteca = Biblioteca(raiz, entornos_gym(CONFIGS / "default.yaml"))
+    huellas = [huella_politica(biblioteca.ruta(t["resultado"]["modelo"]["id"]) / "modelo.zip")
+               for t in (sin_pausa, con_pausa)]
+    assert huellas[0] == huellas[1]
+    assert gestor.historial(con_pausa["id"]) == gestor.historial(sin_pausa["id"])
+
+
+@pytest.mark.parametrize("metodo", ["bc", "gail"])
+def test_datos_combinados_y_cantidad_por_la_api(app, metodo):
+    """Un conjunto y un subconjunto de otro: se combinan en la biblioteca y se entrena con
+    las primeras partidas de train que se piden."""
+    from src.data.seleccion import crear_subconjunto
+
+    cliente, gestor, raiz = app
+    gym = entornos_gym(CONFIGS / "default.yaml")
+    con_splits = _conjunto(raiz)
+    otro = _conjunto(raiz, partidas=9, splits=False)
+    sub = crear_subconjunto(Biblioteca(raiz, gym), otro, [6, 7, 8], "tres")["id"]
+    # Las 6 del primero (2 a validación) y las 3 del subconjunto (1 a validación): 6.
+    respuesta = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": metodo, "datos": [con_splits, sub], "cantidad": 6})
+    assert respuesta.status_code == 201, respuesta.json()
+    assert cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": metodo, "datos": [con_splits, sub],
+        "cantidad": 7}).status_code == 422
+    final = gestor.esperar(respuesta.json()["id"], LIMITE)
+    assert final["estado"] == "terminado", final["error"]
+    resumen = final["resultado"]["resumen"]
+    combinado = Biblioteca(raiz, gym).obtener(resumen["datos_biblioteca"])
+    assert combinado["valido"] and combinado["fuente"] == "combinado"
+    assert combinado["detalles"]["partidas"] == 9
+    assert resumen["cantidad"] == 6
