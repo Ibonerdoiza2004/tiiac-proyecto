@@ -631,6 +631,161 @@ def test_los_trabajos_terminados_no_dejan_descriptores_abiertos(crear_gestor) ->
     assert cuentas[-1] <= cuentas[1], cuentas
 
 
+# --- al_cancelar ---------------------------------------------------------------------
+
+class AlCancelar:
+    """al_cancelar de prueba: apunta cada llamada con el estado y si el proceso vivía."""
+
+    def __init__(self, gestor: GestorTrabajos) -> None:
+        self.gestor, self.llamadas = gestor, []
+        self.id_trabajo: str | None = None
+        self.pid: int | None = None
+
+    def __call__(self) -> None:
+        # Pide el estado al gestor: si se llamara con el cerrojo tomado, se bloquearía.
+        estado = self.gestor.obtener(self.id_trabajo)["estado"]
+        self.llamadas.append((estado, self.pid is not None and vivo(self.pid)))
+
+
+def _crear_con(gestor: GestorTrabajos, tarea: str = "tareas_app:contar_hasta_orden",
+               argumentos: dict | None = None) -> AlCancelar:
+    """Crea un trabajo con un AlCancelar; si no acaba solo y está en marcha, espera a que
+    avance."""
+    al_cancelar = AlCancelar(gestor)
+    trabajo = gestor.crear("entrenamiento", tarea, argumentos, al_cancelar=al_cancelar)
+    al_cancelar.id_trabajo = trabajo["id"]
+    sin_fin = tarea in ("tareas_app:contar_hasta_orden", "tareas_app:ignorar_terminar")
+    if trabajo["estado"] == "en_marcha" and sin_fin:
+        esperar_hasta(lambda: len(gestor.historial(trabajo["id"])) >= 3)
+        al_cancelar.pid = gestor._trabajos[trabajo["id"]].proceso.pid
+    return al_cancelar
+
+
+def test_al_cancelar_uno_en_cola_se_llama_al_momento(crear_gestor) -> None:
+    gestor = crear_gestor(1)
+    primero = contar(gestor)
+    en_cola = _crear_con(gestor, "tareas_app:sumar", {"numeros": [1]})
+    gestor.cancelar(en_cola.id_trabajo)
+    assert en_cola.llamadas == [("cancelado", False)]
+    gestor.enviar_orden(primero, {"tipo": "finalizar"})
+    gestor.esperar(primero, LIMITE)
+    assert en_cola.llamadas == [("cancelado", False)]  # una sola vez
+
+
+@pytest.mark.parametrize("pausado", [False, True], ids=["en_marcha", "pausado"])
+def test_al_cancelar_uno_en_marcha_se_llama_con_el_proceso_ya_muerto(crear_gestor,
+                                                                      pausado) -> None:
+    gestor = crear_gestor(1)
+    al_cancelar = _crear_con(gestor)
+    if pausado:
+        gestor.pausar(al_cancelar.id_trabajo)
+    gestor.cancelar(al_cancelar.id_trabajo)
+    esperar_hasta(lambda: al_cancelar.llamadas)
+    assert al_cancelar.llamadas == [("cancelado", False)]
+    with pytest.raises(OperacionNoValida):
+        gestor.cancelar(al_cancelar.id_trabajo)
+    time.sleep(0.2)
+    assert len(al_cancelar.llamadas) == 1
+
+
+def test_al_cancelar_a_uno_que_ignora_sigterm(crear_gestor, monkeypatch) -> None:
+    monkeypatch.setattr(trabajos, "ESPERA_TERMINAR", 0.5)
+    gestor = crear_gestor(1)
+    al_cancelar = _crear_con(gestor, "tareas_app:ignorar_terminar")
+    gestor.cancelar(al_cancelar.id_trabajo)
+    esperar_hasta(lambda: al_cancelar.llamadas)
+    assert al_cancelar.llamadas == [("cancelado", False)]
+
+
+@pytest.mark.parametrize("tarea, argumentos, estado", [
+    ("tareas_app:sumar", {"numeros": [1]}, "terminado"), ("tareas_app:fallar", {}, "fallido"),
+    ("tareas_app:morir", {}, "fallido")])
+def test_al_cancelar_no_se_llama_si_no_se_cancela(crear_gestor, tarea, argumentos,
+                                                   estado) -> None:
+    gestor = crear_gestor(1)
+    al_cancelar = _crear_con(gestor, tarea, argumentos)
+    assert gestor.esperar(al_cancelar.id_trabajo, LIMITE)["estado"] == estado
+    time.sleep(0.2)
+    assert al_cancelar.llamadas == []
+
+
+def test_al_cancelar_no_se_llama_al_cerrar_el_gestor() -> None:
+    gestor = GestorTrabajos(1)
+    en_marcha, en_cola = _crear_con(gestor), _crear_con(gestor)
+    assert gestor.obtener(en_cola.id_trabajo)["estado"] == "en_cola"
+    gestor.cerrar()
+    assert gestor.obtener(en_marcha.id_trabajo)["estado"] == "cancelado"
+    assert gestor.obtener(en_cola.id_trabajo)["estado"] == "cancelado"
+    time.sleep(0.2)
+    assert en_marcha.llamadas == [] and en_cola.llamadas == []
+
+
+def test_al_cancelar_si_el_usuario_cancelo_antes_de_cerrar(monkeypatch) -> None:
+    """Cancelado por el usuario, aunque el gestor se cierre antes de que muera."""
+    monkeypatch.setattr(trabajos, "ESPERA_TERMINAR", 0.5)
+    gestor = GestorTrabajos(1)
+    al_cancelar = _crear_con(gestor, "tareas_app:ignorar_terminar")
+    gestor.cancelar(al_cancelar.id_trabajo)
+    gestor.cerrar(timeout=0.1)
+    esperar_hasta(lambda: al_cancelar.llamadas)
+    assert al_cancelar.llamadas == [("cancelado", False)]
+
+
+@pytest.mark.parametrize("en_cola", [False, True])
+def test_cerrar_espera_a_los_al_cancelar_que_faltan(en_cola) -> None:
+    """Regresión: cancelar y apagar en seguida dejaba a medias un al_cancelar lento (su
+    hilo muere con el proceso de la API, y cerrar no lo esperaba)."""
+    gestor = GestorTrabajos(1)
+    acabados = []
+
+    def lento() -> None:
+        time.sleep(1.0)
+        acabados.append(True)
+
+    ocupado = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden",
+                           al_cancelar=None if en_cola else lento)
+    esperar_hasta(lambda: len(gestor.historial(ocupado["id"])) >= 2)
+    if en_cola:
+        trabajo = gestor.crear("entrenamiento", "tareas_app:sumar", {"numeros": [1]},
+                               al_cancelar=lento)
+        hilo = threading.Thread(target=gestor.cancelar, args=(trabajo["id"],))
+        hilo.start()  # cancelar lo llama en su propio hilo, como una petición HTTP
+        esperar_hasta(lambda: gestor.obtener(trabajo["id"])["estado"] == "cancelado")
+    else:
+        gestor.cancelar(ocupado["id"])
+        gestor.esperar(ocupado["id"], LIMITE)
+    gestor.cerrar()
+    assert acabados == [True]
+    if en_cola:
+        hilo.join()
+
+
+def test_un_al_cancelar_que_falla_no_rompe_el_gestor(crear_gestor) -> None:
+    gestor = crear_gestor(1)
+
+    def falla() -> None:
+        raise RuntimeError("no se pudo borrar")
+
+    primero = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden", al_cancelar=falla)
+    esperar_hasta(lambda: len(gestor.historial(primero["id"])) >= 3)
+    en_cola = gestor.crear("entrenamiento", "tareas_app:sumar", {"numeros": [2]},
+                           al_cancelar=falla)
+    otro = gestor.crear("entrenamiento", "tareas_app:sumar", {"numeros": [3]})
+    gestor.cancelar(en_cola["id"])
+    gestor.cancelar(primero["id"])
+    assert gestor.esperar(primero["id"], LIMITE)["estado"] == "cancelado"
+    assert gestor.esperar(otro["id"], LIMITE)["resultado"] == {"suma": 3}
+
+
+@pytest.mark.parametrize("al_cancelar", [3, "borrar", object()])
+def test_al_cancelar_tiene_que_ser_una_funcion(crear_gestor, al_cancelar) -> None:
+    gestor = crear_gestor(1)
+    with pytest.raises(ValueError, match="al_cancelar"):
+        gestor.crear("entrenamiento", "tareas_app:sumar", {"numeros": [1]},
+                     al_cancelar=al_cancelar)
+    assert gestor.listar() == []
+
+
 def test_cancelar_mata_a_un_proceso_que_ignora_sigterm(crear_gestor, monkeypatch) -> None:
     monkeypatch.setattr(trabajos, "ESPERA_TERMINAR", 0.5)
     gestor = crear_gestor(1)

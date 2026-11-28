@@ -1,34 +1,52 @@
 """Rutas del Laboratorio: configuración del juego, esquema de hiperparámetros y crear
 sesiones y entrenamientos.
 
-Las que solo leen la configuración funcionan ya. Las de crear sesiones y
-entrenamientos validan la petición entera (con los mismos errores que tendrán) y
-responden 501 hasta que lleguen sus trabajadores (ramas laboratorio-jugar-api y
-laboratorio-entrenar-api). Seguir y controlar lo creado es común a todos los trabajos
-(rutas_trabajos.py).
+Las que solo leen la configuración y la de crear entrenamientos funcionan ya. Las de
+las sesiones validan la petición entera (con los mismos errores que tendrán) y
+responden 501 hasta que llegue su trabajador (rama laboratorio-jugar-api). Seguir y
+controlar lo creado es común a todos los trabajos (rutas_trabajos.py).
+
+Un entrenamiento lo hace su trabajador (src/training/trabajadores.py) en su propio
+proceso. Al encolarlo, la ruta le crea su carpeta en ``<biblioteca>/.en_curso/``
+(src/data/en_curso.py) con los argumentos, donde el trabajador guarda sus checkpoints:
+así, si se corta (también antes del primer checkpoint o mientras espera en la cola),
+se puede retomar con los mismos argumentos (si el usuario lo cancela, se borra):
+GET /entrenamientos/cortados los lista, y
+cada uno se reanuda (POST .../reanudar, con la vista y W&B que se quieran) o se
+descarta (DELETE). Un entrenamiento está cortado si su carpeta no es la de ningún
+entrenamiento en la cola o en marcha (``en_curso`` en sus argumentos públicos) ni la
+tiene reservada ningún proceso.
 """
 
 from __future__ import annotations
 
+import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from src.app.ajustes import comprobar_ajustes, esquema_ajustes
-from src.app.contrato import (ConfiguracionJuegoApi, EntrenamientoCrear, EsquemaAjustesApi,
-                              MetodoEntrenamiento, ResultadoGuardadoApi, SesionCrear,
-                              SesionGuardar, TrabajoApi)
+from src.app.ajustes import comprobar_ajustes, esquema_ajustes, semilla_por_defecto
+from src.app.contrato import (ArgumentosEntrenamientoApi, ConfiguracionJuegoApi,
+                              EntrenamientoCortadoApi, EntrenamientoCrear, EsquemaAjustesApi,
+                              MetodoEntrenamiento, ReanudarEntrenamiento, ResultadoGuardadoApi,
+                              SesionCrear, SesionGuardar, TrabajoApi)
 from src.app.estado_wandb import EstadoWandb
-from src.app.trabajos import GestorTrabajos, OperacionNoValida
-from src.data.biblioteca import Biblioteca, nombre_por_defecto
-from src.utils.configuracion import TipoEntorno, resolver_configuracion
+from src.app.trabajos import ESTADOS_FINALES, GestorTrabajos, OperacionNoValida
+from src.data.biblioteca import (CARPETA_EN_CURSO, INTENTOS_ID, Biblioteca, es_id,
+                                 nombre_por_defecto, nuevo_id)
+from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_CHECKPOINT, CarpetaOcupada,
+                               borrar_en_curso, crear_carpeta_nueva, en_uso,
+                               escribir_argumentos, leer_argumentos, ocupada)
+from src.utils.configuracion import TipoEntorno, huella_configuracion, resolver_configuracion
 
 PENDIENTE_JUGAR = ("Todavía no implementado: las sesiones llegan con la rama "
                    "laboratorio-jugar-api.")
-PENDIENTE_ENTRENAR = ("Todavía no implementado: los entrenamientos llegan con la rama "
-                      "laboratorio-entrenar-api.")
+# Las tareas del gestor, como texto: la API no importa src/training.
+TAREAS_ENTRENAMIENTO = {"experto": "src.training.trabajadores:tarea_entrenar_experto",
+                        "bc": "src.training.trabajadores:tarea_entrenar_bc",
+                        "gail": "src.training.trabajadores:tarea_entrenar_gail"}
 
 
 @lru_cache(maxsize=None)
@@ -88,6 +106,85 @@ def config_wandb(peticion: EntrenamientoCrear, dashboard: dict[str, Any]) -> dic
     return {"activo": True, "grupo": grupo}
 
 
+def cantidad_efectiva(datos: list[str], cantidad: int | None, biblioteca: Biblioteca,
+                      cfg: dict[str, Any]) -> int:
+    """Partidas de train que usará un BC o GAIL: las pedidas o, sin ellas, todas.
+
+    Cuenta las de los datos elegidos sin prepararlos (partidas_train), así que una
+    cantidad mayor se rechaza antes de encolar.
+
+    Args:
+        datos: Ids de los datos elegidos, ya comprobados.
+        cantidad: Partidas de train pedidas (None: todas).
+        biblioteca: Índice de la biblioteca.
+        cfg: Configuración resuelta del entorno con los ajustes.
+
+    Raises:
+        HTTPException: 422 si los datos no dan para entrenar o la cantidad pasa de las
+            partidas de train.
+    """
+    # Al pedirlo: carga NumPy y Gymnasium, que la API no necesita para arrancar.
+    from src.data.seleccion import partidas_train  # noqa: PLC0415
+
+    try:
+        train = partidas_train(biblioteca, datos, cfg)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=f"datos: {error}") from error
+    if cantidad is not None and cantidad > train:
+        raise HTTPException(status_code=422, detail=(
+            f"cantidad: los datos elegidos tienen {train} partidas de train, no se pueden "
+            f"usar {cantidad}"))
+    return cantidad or train
+
+
+def publicos_entrenamiento(metodo: str, argumentos: dict[str, Any],
+                           id_en_curso: str) -> dict[str, Any]:
+    """Los ``argumentos`` públicos de un entrenamiento (ArgumentosEntrenamientoApi), sacados
+    de los del trabajador: lo mismo sin las rutas del servidor y con el id de su carpeta.
+
+    Raises:
+        KeyError, TypeError, ValueError: Si los argumentos no son los de un trabajador
+            (por ejemplo, un argumentos.json dañado o de otra versión).
+    """
+    if metodo not in TAREAS_ENTRENAMIENTO:
+        raise ValueError(f"método desconocido {metodo!r}")
+    return ArgumentosEntrenamientoApi(
+        entorno=argumentos["entorno"], metodo=metodo, nombre=argumentos["nombre"],
+        ajustes=argumentos["ajustes"], datos=argumentos.get("datos", []),
+        cantidad=argumentos.get("cantidad"), semilla=argumentos["semilla"],
+        vista=argumentos["vista"], wandb=argumentos["wandb"]["activo"],
+        grupo=argumentos["wandb"]["grupo"], en_curso=id_en_curso).model_dump(mode="json")
+
+
+def sin_ruta(error: Exception, carpeta: Path) -> str:
+    """El mensaje de un error sobre una carpeta de .en_curso, con su id en lugar de su ruta:
+    las rutas del servidor no salen de él."""
+    return str(error).replace(str(carpeta), carpeta.name)
+
+
+def describir_cortado(carpeta: Path) -> dict[str, Any]:
+    """EntrenamientoCortadoApi de una carpeta de ``.en_curso``, sin cargar PyTorch.
+
+    Una carpeta que no se puede leer sale como no válida, con el motivo.
+    """
+    checkpoint = carpeta / ARCHIVO_CHECKPOINT
+    archivos = [a for a in (carpeta / ARCHIVO_ARGUMENTOS, checkpoint) if a.is_file()]
+    actualizado = max((a.stat().st_mtime for a in archivos), default=carpeta.stat().st_mtime)
+    cortado = {"id": carpeta.name, "valido": True, "motivo": None, "metodo": None,
+               "argumentos": None, "checkpoint": checkpoint.is_file(),
+               "actualizado": actualizado}
+    try:
+        metodo, argumentos = leer_argumentos(carpeta)
+        cortado |= {"argumentos": publicos_entrenamiento(metodo, argumentos, carpeta.name),
+                    "metodo": metodo}
+    except FileNotFoundError:
+        cortado |= {"valido": False, "motivo": f"no tiene {ARCHIVO_ARGUMENTOS}"}
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        cortado |= {"valido": False,
+                    "motivo": f"{type(error).__name__}: {sin_ruta(error, carpeta)}"}
+    return cortado
+
+
 def comprobar_referencia(biblioteca: Biblioteca, id_elemento: str,
                          tipo: str | tuple[str, ...], entorno: TipoEntorno) -> None:
     """Comprueba que un id de la petición sea un elemento válido, de su tipo y entorno.
@@ -133,6 +230,12 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
     """
     router = APIRouter()
     laboratorio = dashboard["laboratorio"]
+    # Turno de las carpetas de .en_curso: crear, listar, reanudar, descartar y borrar al
+    # cancelar van de uno en uno, para que lo que se mira (qué carpetas son de un trabajo
+    # activo) no cambie entre mirarlo y actuar. Así, dos «Reanudar» a la vez no encolan
+    # dos trabajos con la misma carpeta, mirar si una está reservada no coincide con el
+    # arranque de un trabajo recién encolado y no se borra una que se acaba de reanudar.
+    turno_en_curso = threading.Lock()
 
     def no_valida(motivo: str) -> HTTPException:
         """Error 422 con el formato de FastAPI."""
@@ -185,28 +288,200 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
             raise OperacionNoValida(f"El trabajo {id_trabajo} no es una sesión")
         raise HTTPException(status_code=501, detail=PENDIENTE_JUGAR)
 
-    @router.post("/entrenamientos", response_model=TrabajoApi, status_code=201,
-                 tags=["entrenamientos"])
-    def crear_entrenamiento(peticion: EntrenamientoCrear) -> dict[str, Any]:
-        """Entrena un experto, un BC o un GAIL. Se sigue por /api/trabajos/{id}."""
+    def comprobar_entrenamiento(entorno: TipoEntorno, metodo: str, ajustes: dict[str, Any],
+                                datos: list[str], cantidad: int | None,
+                                wandb: bool) -> tuple[dict[str, Any], int | None]:
+        """Lo que se comprueba antes de encolar un entrenamiento, nuevo o reanudado.
+
+        Returns:
+            La configuración resuelta y la cantidad efectiva (None en el experto).
+
+        Raises:
+            HTTPException: 422 si los ajustes, los datos o la cantidad no valen; 503 si
+                se pide W&B y no hay sesión.
+        """
         try:
-            cfg = comprobar_ajustes(ruta_config, peticion.entorno, peticion.metodo,
-                                    peticion.ajustes, dashboard)
+            cfg = comprobar_ajustes(ruta_config, entorno, metodo, ajustes, dashboard)
         except ValueError as error:
             raise no_valida(str(error)) from error
-        for id_datos in peticion.datos:
+        for id_datos in datos:
             try:
-                comprobar_referencia(biblioteca, id_datos, "demostraciones", peticion.entorno)
+                comprobar_referencia(biblioteca, id_datos, "demostraciones", entorno)
             except ValueError as error:
                 raise no_valida(f"datos: {error}") from error
-        if peticion.wandb:
+        efectiva = None if metodo == "experto" else cantidad_efectiva(datos, cantidad,
+                                                                     biblioteca, cfg)
+        if wandb:
             try:
                 estado_wandb.exigir()
             except RuntimeError as error:
                 raise HTTPException(status_code=503, detail=str(error)) from error
-        # Lo recibirá el trabajador.
-        nombre_modelo(peticion, cfg["entorno"]["id"])
-        config_wandb(peticion, dashboard)
-        raise HTTPException(status_code=501, detail=PENDIENTE_ENTRENAR)
+        return cfg, efectiva
+
+    def encolar(metodo: str, argumentos: dict[str, Any], id_en_curso: str) -> dict[str, Any]:
+        """Encola el trabajador del método con sus argumentos y los públicos.
+
+        Si el usuario lo cancela, su carpeta se borra cuando el proceso ya ha muerto; si
+        se corta (falla o se apaga el servidor), se queda para reanudarlo.
+        """
+        carpeta = Path(argumentos["checkpoint"])
+
+        def borrar_si_no_se_usa() -> None:
+            """Borra la carpeta, salvo que otro trabajo la esté usando ya."""
+            with turno_en_curso:
+                if carpeta.name not in carpetas_activas():
+                    borrar_en_curso(carpeta)
+
+        return gestor.crear("entrenamiento", TAREAS_ENTRENAMIENTO[metodo], argumentos,
+                            publicos=publicos_entrenamiento(metodo, argumentos, id_en_curso),
+                            al_cancelar=borrar_si_no_se_usa)
+
+    def rutas_servidor() -> dict[str, Any]:
+        """Los argumentos del trabajador que dependen del servidor, no del entrenamiento."""
+        return {"ruta_config": str(ruta_config), "biblioteca": str(biblioteca.raiz),
+                "calidad_jpeg": dashboard["vista"]["calidad_jpeg"]}
+
+    def carpetas_activas() -> set[str]:
+        """Carpetas de los entrenamientos que están en la cola, en marcha o pausados."""
+        return {trabajo["argumentos"].get("en_curso") for trabajo in gestor.listar()
+                if trabajo["tipo"] == "entrenamiento"
+                and trabajo["estado"] not in ESTADOS_FINALES}
+
+    def carpeta_cortado(id_cortado: str) -> Path:
+        """La carpeta de un entrenamiento cortado.
+
+        Raises:
+            HTTPException: 404 si no existe.
+            OperacionNoValida: Si no está cortado: en la cola, en marcha o reservado.
+        """
+        carpeta = biblioteca.raiz / CARPETA_EN_CURSO / str(id_cortado)
+        if not es_id(id_cortado) or not carpeta.is_dir():
+            raise HTTPException(status_code=404,
+                                detail=f"No hay ningún entrenamiento cortado {id_cortado!r}")
+        if id_cortado in carpetas_activas() or ocupada(carpeta):
+            raise OperacionNoValida(f"El entrenamiento {id_cortado} está en la cola o en "
+                                    "marcha: no está cortado")
+        return carpeta
+
+    @router.post("/entrenamientos", response_model=TrabajoApi, status_code=201,
+                 tags=["entrenamientos"])
+    def crear_entrenamiento(peticion: EntrenamientoCrear) -> dict[str, Any]:
+        """Entrena un experto, un BC o un GAIL y lo guarda en la biblioteca.
+
+        Espera en la cola si no hay hueco. Se sigue por el WebSocket /api/trabajos/{id}:
+        un progreso por iteración o época y, al final, el resultado
+        (ResultadoEntrenamiento). Sus ``argumentos`` llevan el nombre, la semilla, la
+        cantidad y el grupo de W&B que se usan y el id de su carpeta de checkpoints
+        (ArgumentosEntrenamientoApi).
+        """
+        cfg, cantidad = comprobar_entrenamiento(peticion.entorno, peticion.metodo,
+                                                peticion.ajustes, peticion.datos,
+                                                peticion.cantidad, peticion.wandb)
+        semilla = (peticion.semilla if peticion.semilla is not None
+                   else semilla_por_defecto(cfg, peticion.metodo))
+        # Lo que recibe el trabajador, con las rutas del servidor: no sale de él. Lleva el
+        # nombre, la semilla y la cantidad ya resueltos, los que ve el navegador, y la
+        # huella de la configuración validada: si configs/ cambia mientras espera en la
+        # cola, el trabajador no entrena con la nueva sin validar.
+        argumentos = {**rutas_servidor(), "entorno": peticion.entorno.value,
+                      "nombre": nombre_modelo(peticion, cfg["entorno"]["id"]),
+                      "ajustes": peticion.ajustes, "semilla": semilla, "vista": peticion.vista,
+                      "wandb": config_wandb(peticion, dashboard),
+                      "huella_config": huella_configuracion(cfg)}
+        if peticion.metodo != "experto":
+            argumentos |= {"datos": list(peticion.datos), "cantidad": cantidad}
+        with turno_en_curso:
+            # Un id que no sea el de otra carpeta (un cortado no se pisa nunca).
+            carpeta = crear_carpeta_nueva(biblioteca.raiz / CARPETA_EN_CURSO, nuevo_id,
+                                          INTENTOS_ID)
+            try:
+                argumentos["checkpoint"] = str(carpeta)
+                escribir_argumentos(carpeta, peticion.metodo, argumentos)
+                return encolar(peticion.metodo, argumentos, carpeta.name)
+            except Exception:
+                borrar_en_curso(carpeta)
+                raise
+
+    @router.get("/entrenamientos/cortados", response_model=list[EntrenamientoCortadoApi],
+                tags=["entrenamientos"])
+    def listar_cortados(entorno: TipoEntorno | None = None) -> list[dict[str, Any]]:
+        """Entrenamientos cortados que se pueden reanudar o descartar, el último primero.
+
+        Son las carpetas de ``.en_curso`` que no son de un entrenamiento en la cola o en
+        marcha: los que se cortaron (servidor apagado o proceso caído) y los que fallaron.
+        Con ``entorno``, solo los de ese entorno y los que no se pueden leer, que no dicen
+        de qué entorno son (así se pueden descartar desde la lista de cualquier entorno).
+        """
+        raiz = biblioteca.raiz / CARPETA_EN_CURSO
+        with turno_en_curso:
+            activas = carpetas_activas()
+            candidatas = (sorted(p for p in raiz.iterdir() if es_id(p.name))
+                          if raiz.is_dir() else [])
+            cortados = [describir_cortado(carpeta) for carpeta in candidatas
+                        if carpeta.name not in activas and carpeta.is_dir()
+                        and not ocupada(carpeta)]
+        if entorno is not None:
+            cortados = [c for c in cortados if c["argumentos"] is None
+                        or c["argumentos"]["entorno"] == entorno.value]
+        return sorted(cortados, key=lambda c: c["actualizado"], reverse=True)
+
+    @router.post("/entrenamientos/cortados/{id_cortado}/reanudar", response_model=TrabajoApi,
+                 status_code=201, tags=["entrenamientos"])
+    def reanudar_cortado(id_cortado: str, peticion: ReanudarEntrenamiento) -> dict[str, Any]:
+        """Reanuda un entrenamiento cortado desde su último checkpoint (o desde cero).
+
+        Con los mismos argumentos; solo cambian la vista y W&B si se piden. Se comprueba
+        como al crearlo. Sus ``argumentos`` llevan el mismo ``en_curso``. Si no se puede
+        encolar, el cortado se queda como estaba.
+        """
+        with turno_en_curso:
+            return reanudar_en_turno(id_cortado, peticion)
+
+    def reanudar_en_turno(id_cortado: str, peticion: ReanudarEntrenamiento) -> dict[str, Any]:
+        """reanudar_cortado, con el turno de .en_curso tomado."""
+        carpeta = carpeta_cortado(id_cortado)
+        try:
+            metodo, argumentos = leer_argumentos(carpeta)
+            publicos = publicos_entrenamiento(metodo, argumentos, id_cortado)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            raise no_valida(f"No se puede reanudar {id_cortado}: "
+                            f"{sin_ruta(error, carpeta)}") from error
+        vista = publicos["vista"] if peticion.vista is None else peticion.vista
+        if metodo == "bc" and vista:
+            raise no_valida("BC no juega partidas mientras entrena: no admite vista")
+        activo = publicos["wandb"] if peticion.wandb is None else peticion.wandb
+        if peticion.grupo is not None and not activo:
+            raise no_valida("El grupo de W&B solo tiene sentido con wandb: true")
+        grupo = ((peticion.grupo or publicos["grupo"]
+                  or dashboard["wandb"]["grupo"].format(entorno=publicos["entorno"]))
+                 if activo else None)
+        # La cantidad guardada es la efectiva: si configs/ cambió el reparto y ya no
+        # caben, da 422 como al crearlo.
+        cfg, _ = comprobar_entrenamiento(TipoEntorno(publicos["entorno"]), metodo,
+                                         publicos["ajustes"], publicos["datos"],
+                                         publicos["cantidad"], activo)
+        # La huella, la de la configuración de ahora, que es la que se ha comprobado.
+        nuevos = {**argumentos, **rutas_servidor(), "vista": vista,
+                  "wandb": {"activo": activo, "grupo": grupo},
+                  "huella_config": huella_configuracion(cfg), "checkpoint": str(carpeta)}
+        escribir_argumentos(carpeta, metodo, nuevos)
+        try:
+            return encolar(metodo, nuevos, id_cortado)
+        except Exception:
+            # No se ha encolado: el cortado se queda con los argumentos de antes.
+            escribir_argumentos(carpeta, metodo, argumentos)
+            raise
+
+    @router.delete("/entrenamientos/cortados/{id_cortado}", status_code=204,
+                   tags=["entrenamientos"])
+    def descartar_cortado(id_cortado: str) -> None:
+        """Borra un entrenamiento cortado con su checkpoint."""
+        with turno_en_curso:
+            carpeta = carpeta_cortado(id_cortado)
+            try:
+                with en_uso(carpeta):
+                    borrar_en_curso(carpeta)
+            except CarpetaOcupada as error:  # lo ha reservado otro proceso justo ahora
+                raise OperacionNoValida(sin_ruta(error, carpeta)) from error
 
     return router

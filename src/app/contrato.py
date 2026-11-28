@@ -384,6 +384,9 @@ class EntrenamientoCrear(_Estricto):
     datos: list[Annotated[str, Field(min_length=1)]] = Field(
         default_factory=list, description="Ids de conjuntos y subconjuntos de la biblioteca "
                                           "(BC y GAIL); los pares repetidos cuentan una vez.")
+    cantidad: Positivo | None = Field(
+        None, description="Partidas de train que se usan (BC y GAIL): las N primeras del "
+                          "split de train, en su orden; por defecto, todas.")
     semilla: Natural | None = Field(None, description="Por defecto, la del esquema de ajustes.")
     vista: Booleano = Field(False, description="Dibujar las partidas (solo experto y GAIL).")
     wandb: Booleano = Field(False, description="Registrar también en W&B.")
@@ -393,9 +396,11 @@ class EntrenamientoCrear(_Estricto):
 
     @model_validator(mode="after")
     def _segun_metodo(self) -> EntrenamientoCrear:
-        """Datos solo para imitar; vista solo para los que juegan partidas."""
+        """Datos y cantidad solo para imitar; vista solo para los que juegan partidas."""
         if self.metodo == "experto" and self.datos:
             raise ValueError("El experto no usa demostraciones: datos debe ir vacío")
+        if self.metodo == "experto" and self.cantidad is not None:
+            raise ValueError("El experto no usa demostraciones: no admite cantidad")
         if self.metodo != "experto" and not self.datos:
             raise ValueError(f"{self.metodo.upper()} necesita al menos un conjunto en datos")
         if len(set(self.datos)) != len(self.datos):
@@ -405,6 +410,61 @@ class EntrenamientoCrear(_Estricto):
         if self.grupo is not None and not self.wandb:
             raise ValueError("El grupo de W&B solo tiene sentido con wandb: true")
         return self
+
+
+class ArgumentosEntrenamientoApi(BaseModel):
+    """``argumentos`` de un trabajo de entrenamiento: la petición con lo que se usa de verdad.
+
+    ``nombre``, ``semilla``, ``cantidad`` y ``grupo`` son los efectivos: el nombre
+    generado si no se dio, la semilla por defecto del método, las partidas de train que
+    se usan (None en el experto) y el grupo de W&B (None sin W&B). ``en_curso`` es el id
+    de su carpeta de checkpoints: el de su entrenamiento cortado si se reanuda.
+    """
+
+    entorno: TipoEntorno
+    metodo: MetodoEntrenamiento
+    nombre: str
+    ajustes: dict[str, Any]
+    datos: list[str]
+    cantidad: Positivo | None
+    semilla: Natural
+    vista: bool
+    wandb: bool
+    grupo: str | None
+    en_curso: str
+
+
+class EntrenamientoCortadoApi(BaseModel):
+    """Un entrenamiento cortado (servidor apagado, proceso caído o fallo) que se puede
+    reanudar desde su último checkpoint o, si no llegó a guardar ninguno, desde cero.
+
+    Respuesta de GET /api/entrenamientos/cortados. Uno cuya carpeta no se puede leer sale
+    como no válido, con el motivo, para poder descartarlo.
+    """
+
+    id: str = Field(description="Id de su carpeta (``en_curso`` en sus argumentos).")
+    valido: bool
+    motivo: str | None = Field(description="Por qué no se puede reanudar.")
+    metodo: MetodoEntrenamiento | None
+    argumentos: ArgumentosEntrenamientoApi | None = Field(
+        description="Con los que empezó (o con los que se reanudó la última vez).")
+    checkpoint: bool = Field(description="False si se cortó antes del primero: empieza de "
+                                         "cero con los mismos argumentos.")
+    actualizado: float = Field(description="Cuándo se guardó lo último (segundos desde 1970).")
+
+
+class ReanudarEntrenamiento(_Estricto):
+    """Cuerpo de POST /api/entrenamientos/cortados/{id}/reanudar.
+
+    Lo que define el entrenamiento no cambia. Solo se puede cambiar la vista y W&B; lo
+    que falta se queda como estaba.
+    """
+
+    vista: Booleano | None = Field(None, description="Dibujar las partidas (no en BC).")
+    wandb: Booleano | None = Field(None, description="Registrar en W&B (run nuevo, con la "
+                                                     "etiqueta «reanudado»).")
+    # Que haya W&B si hay grupo lo comprueba la ruta: puede venir del entrenamiento cortado.
+    grupo: GrupoWandb | None = Field(None, description="Grupo de W&B (solo con W&B).")
 
 
 # --- Comparar ---------------------------------------------------------------------------

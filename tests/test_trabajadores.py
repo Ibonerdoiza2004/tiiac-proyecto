@@ -83,7 +83,8 @@ def _argumentos(tmp_path: Path, **cambios) -> dict:
     argumentos = {"ruta_config": str(CONFIG), "biblioteca": str(tmp_path / "biblioteca"),
                   "calidad_jpeg": 80, "entorno": "cartpole", "nombre": "Mi experto",
                   "ajustes": copy.deepcopy(SMOKE), "semilla": 123, "vista": False,
-                  "wandb": {"activo": False, "grupo": None}, "checkpoint": None}
+                  "wandb": {"activo": False, "grupo": None}, "huella_config": None,
+                  "checkpoint": None}
     argumentos.update(cambios)
     return argumentos
 
@@ -112,12 +113,42 @@ def test_argumentos_validos(tmp_path):
     (lambda a: a.update(wandb={"activo": True, "grupo": None}), "wandb"),
     (lambda a: a.update(wandb={"activo": "no", "grupo": None}), "wandb"),
     (lambda a: a.update(wandb={"activo": False, "grupo": 3}), "wandb"),
+    (lambda a: a.update(huella_config="abc"), "huella_config"),
+    (lambda a: a.update(huella_config="A" * 64), "huella_config"),
+    (lambda a: a.update(huella_config=3), "huella_config"),
+    (lambda a: a.pop("huella_config"), "exactamente"),
 ])
 def test_argumentos_no_validos(tmp_path, cambio, mensaje):
     argumentos = _argumentos(tmp_path)
     cambio(argumentos)
     with pytest.raises(ValueError, match=mensaje):
         comprobar_argumentos_entrenamiento(argumentos)
+
+
+@pytest.mark.parametrize("tarea", [tarea_entrenar_experto, tarea_entrenar_bc,
+                                   tarea_entrenar_gail])
+def test_con_otra_configuracion_que_la_validada_no_entrena(tmp_path, tarea):
+    """Regresión: si configs/ cambiaba mientras el trabajo esperaba en la cola, entrenaba
+    con la configuración nueva, que nadie había validado."""
+    from src.utils.configuracion import huella_configuracion
+
+    argumentos = _argumentos(tmp_path)
+    if tarea is not tarea_entrenar_experto:
+        argumentos = _argumentos_imitacion(tmp_path, [_conjunto(tmp_path / "biblioteca")])
+    cfg = resolver_configuracion(CONFIG, "cartpole", argumentos["ajustes"])
+    otra = resolver_configuracion(CONFIG, "cartpole", {**argumentos["ajustes"],
+                                                       "evaluacion": {"episodios": 7}})
+    carpeta = tmp_path / "biblioteca" / ".en_curso" / "t"
+    with pytest.raises(ValueError, match="configs/ cambió desde que se encoló"):
+        tarea({**argumentos, "huella_config": huella_configuracion(otra),
+               "checkpoint": str(carpeta)}, CanalFalso())
+    assert not carpeta.exists()  # falla antes de preparar nada
+    modelos = [e for e in Biblioteca(tmp_path / "biblioteca", {"cartpole": "CartPole-v1"})
+               .listar() if e["tipo"] != "demostraciones"]
+    assert modelos == []
+    # Con la huella de la que hay, entrena.
+    resultado = tarea({**argumentos, "huella_config": huella_configuracion(cfg)}, CanalFalso())
+    assert not resultado["modelo"]["incompleto"]
 
 
 def test_argumentos_que_no_son_un_diccionario():
@@ -1416,7 +1447,7 @@ def test_gail_no_se_reanuda_con_otros_datos(tmp_path):
                                            (tarea_entrenar_bc, "bc")])
 def test_con_la_carpeta_en_uso_se_rechaza_sin_entrenar(tmp_path, tarea, metodo):
     """Regresión: dos entrenamientos con la misma carpeta se pisaban."""
-    from src.training.checkpoints import CarpetaOcupada, en_uso
+    from src.data.en_curso import CarpetaOcupada, en_uso
     raiz = tmp_path / "biblioteca"
     argumentos = (_argumentos_experto_reanudable(tmp_path) if metodo == "experto" else
                   _argumentos_gail_reanudable(tmp_path, _conjunto(raiz)) if metodo == "gail"
@@ -1435,7 +1466,7 @@ def test_con_la_carpeta_en_uso_se_rechaza_sin_entrenar(tmp_path, tarea, metodo):
 def test_dos_reanudaciones_a_la_vez_solo_sigue_una(tmp_path):
     """Regresión: la que terminaba borraba la carpeta y la otra fallaba tras entrenar."""
     import threading
-    from src.training.checkpoints import CarpetaOcupada
+    from src.data.en_curso import CarpetaOcupada
     raiz = tmp_path / "biblioteca"
     argumentos = _argumentos_bc_reanudable(tmp_path, _conjunto(raiz))
     argumentos["ajustes"]["bc"]["epocas_maximas"] = 300
@@ -1504,7 +1535,7 @@ def _argumentos_en_curso(carpeta: Path) -> dict:
 
 def test_en_curso_suelta_la_carpeta_al_salir_aunque_siga_vivo(tmp_path):
     """La reserva se suelta al salir del bloque, no cuando se libera el objeto."""
-    from src.training.checkpoints import CarpetaOcupada, en_uso
+    from src.data.en_curso import CarpetaOcupada, en_uso
     carpeta = tmp_path / "t"
     with trabajadores.EnCurso(_argumentos_en_curso(carpeta), "bc", {}, "epoca") as en_curso:
         with pytest.raises(CarpetaOcupada):
@@ -1517,7 +1548,8 @@ def test_en_curso_suelta_la_carpeta_al_salir_aunque_siga_vivo(tmp_path):
 
 def test_en_curso_suelta_la_carpeta_si_falla_al_prepararla(tmp_path):
     """Con la excepción (y su traceback) aún viva, la carpeta ya está libre."""
-    from src.training.checkpoints import en_uso, escribir_checkpoint
+    from src.data.en_curso import en_uso
+    from src.training.checkpoints import escribir_checkpoint
     carpeta = tmp_path / "t"
     trabajadores.EnCurso(_argumentos_en_curso(carpeta), "bc", {}, "epoca").__exit__()
     escribir_checkpoint(carpeta, "bc", {"estado": {}})  # incompleto

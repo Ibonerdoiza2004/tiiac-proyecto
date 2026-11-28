@@ -100,8 +100,10 @@ flowchart LR
   - *Finalizar antes de tiempo*: se para y se guarda el modelo de ese momento,
     marcado como incompleto en sus metadatos.
   - *Ejecución cortada* (se cierra el contenedor o se cae el proceso): cada trabajo
-    guarda un checkpoint periódico en una carpeta aparte de la biblioteca (por
-    ejemplo `en_curso/<trabajo>/`) y se puede reanudar desde el último. En BC basta
+    guarda un checkpoint periódico en una carpeta oculta de la biblioteca
+    (`.en_curso/<id>/`, que se crea al encolarlo) y se puede reanudar desde el último
+    (o desde cero si se cortó antes del primero). Los cortados se listan, se reanudan
+    o se descartan a mano; cancelar un entrenamiento borra su carpeta. En BC basta
     con modelo, optimizador y estado de la parada temprana. En el experto y GAIL
     hacen falta también la red de valor, el discriminador con su optimizador, la
     normalización y los generadores aleatorios. Aun así, los entornos quedan a
@@ -266,7 +268,10 @@ flowchart TD
 - Trabajos de experto, BC y GAIL con todos los ajustes y los datos elegidos.
 - Curvas en directo por WebSocket; dibujo opcional del entrenamiento para experto y
   GAIL, que se puede cambiar en marcha.
-- Pausar, reanudar y finalizar, y retomar desde el último checkpoint (sección 3).
+- Pausar, reanudar y finalizar, y retomar desde el último checkpoint (sección 3):
+  listar, reanudar (con otra vista o W&B) y descartar los entrenamientos cortados.
+- En BC y GAIL, cuántas partidas de train se usan (`cantidad`, por defecto todas),
+  comprobado antes de encolar.
 - El modelo entrenado se guarda en la biblioteca; W&B opcional.
 
 **11. `laboratorio-entrenar-web`**: interfaz de entrenamiento.

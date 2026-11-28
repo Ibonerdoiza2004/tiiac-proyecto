@@ -434,7 +434,9 @@ común a cualquier trabajo.
 | `GET /api/laboratorio/{entorno}/ajustes/{metodo}` | Hiperparámetros del formulario (experto, bc o gail) con los valores del perfil; textos, nivel y rangos en `configs/dashboard.yaml` (un límite que no existe no aparece) |
 | `POST /api/sesiones` | Jugar a mano o ver al experto (llega con `laboratorio-jugar-api`; hasta entonces valida y responde 501) |
 | `POST /api/sesiones/{id}/guardar` | Guardar partidas enteras de una sesión y cerrarla (ídem) |
-| `POST /api/entrenamientos` | Entrenar un experto, BC o GAIL, con nombre opcional para la biblioteca y W&B opcional (llega con `laboratorio-entrenar-api`; ídem) |
+| `POST /api/entrenamientos` | Entrenar un experto, BC o GAIL, con nombre opcional para la biblioteca, W&B opcional y, en BC y GAIL, cuántas partidas de train usar (`cantidad`; por defecto, todas) |
+| `GET /api/entrenamientos/cortados` | Entrenamientos cortados (servidor apagado, proceso caído o fallo) que se pueden reanudar: argumentos, si tienen checkpoint y cuándo se guardó; con `?entorno=` |
+| `POST /api/entrenamientos/cortados/{id}/reanudar`, `DELETE /api/entrenamientos/cortados/{id}` | Reanudar uno (con los mismos argumentos; solo cambian la vista y W&B si se piden) o descartarlo |
 | `POST /api/comparaciones` | Comparar modelos de la biblioteca (y el aleatorio) con las mismas partidas; sin partidas, las de `evaluacion` (50), y como mucho `laboratorio.partidas_maximas` (1000) |
 | `GET /api/trabajos`, `GET /api/trabajos/{id}` | Listar y consultar trabajos |
 | `POST /api/trabajos/{id}/pausar`, `/reanudar`, `/cancelar` | Controlar cualquier trabajo |
@@ -475,8 +477,13 @@ mismos pesos.
 
 Los entrenamientos del dashboard los hacen los trabajadores de
 `src/training/trabajadores.py`, que el gestor ejecuta en un proceso propio con las
-mismas funciones que los scripts de la E1: experto, GAIL y BC (la ruta
-`POST /api/entrenamientos` responde 501 hasta la rama `laboratorio-entrenar-api`).
+mismas funciones que los scripts de la E1: experto, GAIL y BC. Los crea
+`POST /api/entrenamientos` (`src/app/rutas_laboratorio.py`), que antes de encolar
+comprueba los ajustes, los datos, la sesión de W&B si se pide y que la `cantidad` no
+pase de las partidas de train que tendrán los datos elegidos (las cuenta sin
+prepararlos, con `partidas_train` de `src/data/seleccion.py`). Sus `argumentos` llevan
+el nombre, la semilla, la cantidad y el grupo de W&B que se usan, y `en_curso`, el id de
+su carpeta de checkpoints; si no hay hueco, esperan en la cola.
 Mandan un progreso por iteración (en BC, por época), `{"paso", ...}`, con `paso` en la
 unidad de la duración y las mismas medidas que van a W&B con su sección (`trpo/…`,
 `bc/val/…`; en BC, la pérdida de train es la media de la época), más las de la
@@ -518,13 +525,28 @@ queda solo con las rondas que jugaron todos. No se guarda nada fuera del trabajo
 Un entrenamiento cortado (se cae el proceso o se cierra la aplicación) se puede reanudar
 desde su último checkpoint. Cada entrenamiento con checkpoints tiene su carpeta en
 `<biblioteca>/.en_curso/`, con los argumentos con los que empezó y el último estado
-(`src/training/checkpoints.py`). Relanzarlo con los mismos argumentos (listar los
-cortados y relanzarlos llega con `laboratorio-entrenar-api`) sigue desde ahí:
+(`src/data/en_curso.py`, sin PyTorch, y `src/training/checkpoints.py`). La ruta crea la
+carpeta con los argumentos al encolarlo, así que también se puede retomar uno cortado
+antes de su primer checkpoint o que esperaba en la cola (empieza de cero). Un
+entrenamiento está cortado si su carpeta no es la de ningún trabajo en la cola o en
+marcha (`en_curso` en sus `argumentos`) ni la tiene reservada ningún proceso:
+`GET /api/entrenamientos/cortados` los lista (una carpeta que no se puede leer sale como
+no válida, para poder descartarla) y cada uno se reanuda con
+`POST .../cortados/{id}/reanudar`, que lo comprueba como al crearlo, o se descarta con
+`DELETE`. Crear, listar, reanudar, descartar y borrar al cancelar van por turnos, así que
+dos «Reanudar» a la vez encolan un solo trabajo. Reanudarlo sigue desde ahí:
 vuelve a mandar el progreso guardado, entrena el resto y anota en el resumen desde
 dónde se reanudó. Con W&B, abre un run nuevo con la etiqueta `reanudado`. No se puede
 reanudar si cambian los argumentos que definen el entrenamiento o la configuración
 resuelta. Mientras un entrenamiento usa su carpeta, la tiene reservada: otro con la
-misma carpeta (por ejemplo, al pulsar dos veces «Reanudar») se rechaza al momento. Al terminar bien, la carpeta se borra. BC guarda un checkpoint por época, el
+misma carpeta (por ejemplo, al pulsar dos veces «Reanudar») se rechaza al momento. Al terminar bien, la carpeta se borra, y también si el usuario
+lo cancela (en la cola, en marcha o en pausa; se borra cuando el proceso ya ha muerto).
+Si falla o se apaga el servidor, se queda para reanudarlo. Al apagar, el servidor espera
+como mucho 10 s (`ESPERA_TERMINAR * 2`) a que se borren las carpetas de lo que se acaba
+de cancelar; si no da tiempo, la carpeta sale como cortada y se descarta a mano. Si
+`configs/` cambia mientras un entrenamiento espera en la cola, el trabajador no lo
+entrena con la configuración nueva sin validar (compara su huella con la que validó la
+ruta): falla, queda como cortado y al reanudarlo se comprueba con la nueva. BC guarda un checkpoint por época, el
 experto tras cada evaluación (cada `experto.evaluar_cada` iteraciones) y GAIL tras cada
 validación (cada `gail.evaluar_cada`). BC no juega partidas, así que, reanudado, acaba
 exactamente igual que sin cortar. El experto y GAIL sí las juegan, y los entornos no se
