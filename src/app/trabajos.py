@@ -31,7 +31,10 @@ Comunicación con cada proceso, por tres tuberías de un solo sentido:
 
 Pausar y reanudar envían ``SIGSTOP`` y ``SIGCONT`` al proceso: es exacto, el
 proceso sigue después donde estaba. Cancelar lo termina sin guardar nada (``SIGTERM``
-y, si en ``ESPERA_TERMINAR`` segundos sigue vivo, ``SIGKILL``). Las señales se mandan
+y, si en ``ESPERA_TERMINAR`` segundos sigue vivo, ``SIGKILL``); si quien lo creó pasó
+``al_cancelar``, se llama cuando ya ha terminado, pero solo si lo canceló el usuario
+(``cancelar``), no al cerrar el gestor (así un entrenamiento cortado por apagar el
+servidor conserva su checkpoint y uno cancelado lo borra). Las señales se mandan
 por un *pidfd* del proceso (Linux): aunque el sistema reutilice su número de proceso
 cuando termina, nunca llegan a otro.
 
@@ -257,6 +260,8 @@ class _Trabajo:
     error: str | None = None
     imagen: bytes | None = None
     cancelado: bool = False
+    cancelado_por_usuario: bool = False  # con cancelar, no al cerrar el gestor
+    al_cancelar: Callable[[], None] | None = None
     ultimo_evento: int = 0  # cuántos eventos lleva; cada uno lleva su número en "n"
     proceso: Any = None  # None cuando ya se recogió y se liberaron sus recursos
     codigo_salida: int | None = None
@@ -475,8 +480,8 @@ class GestorTrabajos:
     # --- Crear y lanzar -----------------------------------------------------
 
     def crear(self, tipo: str, tarea: str, argumentos: Mapping[str, Any] | None = None,
-              interactivo: bool = False,
-              publicos: Mapping[str, Any] | None = None) -> dict[str, Any]:
+              interactivo: bool = False, publicos: Mapping[str, Any] | None = None,
+              al_cancelar: Callable[[], None] | None = None) -> dict[str, Any]:
         """Crea un trabajo: empieza si hay hueco y, si no, espera en la cola.
 
         Args:
@@ -489,6 +494,9 @@ class GestorTrabajos:
                 ejemplo, la petición con los valores por defecto ya puestos); tiene que
                 poder pasarse a JSON. Por defecto, nada: así una ruta que se olvide no
                 enseña los argumentos de la tarea.
+            al_cancelar: Función sin argumentos que se llama una vez si el usuario lo
+                cancela (cancelar), cuando ya ha terminado (sacado de la cola o con el
+                proceso muerto); no al cerrar el gestor. Si falla, se ignora.
 
         Returns:
             Los datos públicos del trabajo nuevo.
@@ -505,6 +513,8 @@ class GestorTrabajos:
             raise ValueError("argumentos debe ser un diccionario o None")
         if publicos is not None and not isinstance(publicos, Mapping):
             raise ValueError("publicos debe ser un diccionario o None")
+        if al_cancelar is not None and not callable(al_cancelar):
+            raise ValueError("al_cancelar debe ser una función o None")
         try:
             # Una copia: si quien llama cambia su diccionario después, no cambia el trabajo.
             publicos = json.loads(json.dumps(dict(publicos or {}), allow_nan=False))
@@ -512,7 +522,8 @@ class GestorTrabajos:
             raise ValueError(f"publicos tiene que poder pasarse a JSON: {error}") from error
         trabajo = _Trabajo(id=uuid.uuid4().hex, tipo=tipo, tarea=tarea,
                            argumentos=dict(argumentos or {}), publicos=publicos,
-                           interactivo=bool(interactivo), creado=time.time())
+                           interactivo=bool(interactivo), creado=time.time(),
+                           al_cancelar=al_cancelar)
         with self._cerrojo:
             if self._cerrado:
                 raise RuntimeError("El gestor de trabajos está cerrado")
@@ -670,6 +681,7 @@ class GestorTrabajos:
         finally:
             with self._cerrojo:
                 self._finalizar(trabajo, resultado, error)
+            self._llamar_al_cancelar(trabajo)
 
     def _finalizar(self, trabajo: _Trabajo, resultado: dict[str, Any] | None,
                    error: str | None) -> None:
@@ -796,17 +808,36 @@ class GestorTrabajos:
             if trabajo.estado in ESTADOS_FINALES or trabajo.cancelado:
                 raise OperacionNoValida(f"No se puede cancelar un trabajo "
                                         f"{trabajo.estado.value}")
-            trabajo.cancelado = True
-            if trabajo.estado is EstadoTrabajo.EN_COLA:
+            trabajo.cancelado = trabajo.cancelado_por_usuario = True
+            en_cola = trabajo.estado is EstadoTrabajo.EN_COLA
+            if en_cola:
                 self._cola.remove(trabajo.id)
                 trabajo.estado = EstadoTrabajo.CANCELADO
                 trabajo.terminado = time.time()
                 self._encolar_estado(trabajo)
                 self._cerrojo.notify_all()
             else:
-                # El hilo de mensajes fija CANCELADO (y avisa) al ver morir el proceso.
+                # El hilo de mensajes fija CANCELADO (y avisa) al ver morir el proceso, y
+                # llama a al_cancelar.
                 self._terminar_proceso(trabajo)
-            return trabajo.describir()
+            descripcion = trabajo.describir()
+        if en_cola:
+            self._llamar_al_cancelar(trabajo)
+        return descripcion
+
+    @staticmethod
+    def _llamar_al_cancelar(trabajo: _Trabajo) -> None:
+        """Llama a al_cancelar si el usuario canceló el trabajo, que ya ha terminado.
+
+        Se llama sin el cerrojo tomado, porque puede tardar (por ejemplo, borrar una
+        carpeta), y una sola vez: desde cancelar si estaba en la cola o desde el hilo de
+        mensajes tras fijar su estado final (con cancelado_por_usuario, CANCELADO).
+        """
+        if trabajo.cancelado_por_usuario and trabajo.al_cancelar is not None:
+            try:
+                trabajo.al_cancelar()
+            except Exception:  # noqa: BLE001 - no debe tumbar el gestor
+                pass
 
     def _terminar_proceso(self, trabajo: _Trabajo) -> None:
         """Termina el proceso (SIGTERM) y lo mata si sigue vivo tras ESPERA_TERMINAR.

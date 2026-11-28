@@ -302,10 +302,13 @@ def encolados(cliente_y_gestor, monkeypatch) -> list[dict]:
     llamadas: list[dict] = []
     original = gestor.crear
 
-    def espia(tipo, tarea, argumentos=None, interactivo=False, publicos=None):
+    def espia(tipo, tarea, argumentos=None, interactivo=False, publicos=None,
+              al_cancelar=None):
         llamadas.append({"tipo": tipo, "tarea": tarea, "argumentos": argumentos,
-                         "interactivo": interactivo, "publicos": publicos})
-        return original(tipo, tarea, argumentos, interactivo=interactivo, publicos=publicos)
+                         "interactivo": interactivo, "publicos": publicos,
+                         "al_cancelar": al_cancelar})
+        return original(tipo, tarea, argumentos, interactivo=interactivo, publicos=publicos,
+                        al_cancelar=al_cancelar)
 
     monkeypatch.setattr(gestor, "crear", espia)
     return llamadas
@@ -852,6 +855,94 @@ def test_reanudar_con_wandb(tmp_path) -> None:
         assert codigo == 503 and "la clave no vale" in detalle
         assert reanudar(con, wandb=False) == (False, None)
     gestor.cerrar()
+
+
+# --- Cancelar borra la carpeta; cortarse no ----------------------------------------------
+
+def _con_tarea(monkeypatch, tarea: str) -> None:
+    """Los entrenamientos de este test se encolan con esta tarea de juguete."""
+    monkeypatch.setattr(rutas_laboratorio, "TAREAS_ENTRENAMIENTO",
+                        dict.fromkeys(TAREAS_ENTRENAMIENTO, tarea))
+
+
+def _sin_carpeta(raiz: Path, id_cortado: str) -> bool:
+    """Espera a que se borre la carpeta (al_cancelar va tras morir el proceso)."""
+    from test_rutas_trabajos import esperar_hasta
+
+    esperar_hasta(lambda: not (raiz / CARPETA_EN_CURSO / id_cortado).exists())
+    return True
+
+
+@pytest.mark.parametrize("como", ["http", "websocket"])
+def test_cancelar_uno_en_marcha_borra_su_carpeta(cliente_y_gestor, raiz, monkeypatch,
+                                                 como) -> None:
+    from test_rutas_trabajos import esperar_hasta
+
+    cliente, gestor = cliente_y_gestor
+    _con_tarea(monkeypatch, "tareas_app:contar_hasta_orden")
+    trabajo = cliente.post("/api/entrenamientos", json={"entorno": "cartpole",
+                                                        "metodo": "experto"}).json()
+    id_cortado = trabajo["argumentos"]["en_curso"]
+    esperar_hasta(lambda: len(gestor.historial(trabajo["id"])) >= 2)
+    if como == "http":
+        assert cliente.post(f"/api/trabajos/{trabajo['id']}/cancelar").status_code == 200
+    else:
+        with cliente.websocket_connect(f"/api/trabajos/{trabajo['id']}") as ws:
+            ws.send_json({"tipo": "cancelar"})
+            gestor.esperar(trabajo["id"], 30)
+    assert gestor.esperar(trabajo["id"], 30)["estado"] == "cancelado"
+    assert _sin_carpeta(raiz, id_cortado)
+    assert cliente.get("/api/entrenamientos/cortados").json() == []
+
+
+def test_cancelar_uno_en_cola_borra_su_carpeta(cliente_y_gestor, raiz) -> None:
+    cliente, gestor = cliente_y_gestor
+    ocupado = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden")
+    trabajo = cliente.post("/api/entrenamientos", json={"entorno": "cartpole",
+                                                        "metodo": "experto"}).json()
+    assert trabajo["estado"] == "en_cola"
+    cliente.post(f"/api/trabajos/{trabajo['id']}/cancelar")
+    assert not (raiz / CARPETA_EN_CURSO / trabajo["argumentos"]["en_curso"]).exists()
+    gestor.enviar_orden(ocupado["id"], {"tipo": "finalizar"})
+
+
+def test_cancelar_uno_reanudado_borra_el_cortado(cliente_y_gestor, raiz, monkeypatch) -> None:
+    cliente, gestor = cliente_y_gestor
+    id_cortado = _cortado(cliente, gestor, raiz)
+    _con_tarea(monkeypatch, "tareas_app:contar_hasta_orden")
+    trabajo = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                           json={}).json()
+    cliente.post(f"/api/trabajos/{trabajo['id']}/cancelar")
+    assert _sin_carpeta(raiz, id_cortado)
+
+
+def test_si_falla_su_carpeta_se_queda(cliente_y_gestor, raiz, monkeypatch) -> None:
+    cliente, gestor = cliente_y_gestor
+    _con_tarea(monkeypatch, "tareas_app:fallar")
+    trabajo = cliente.post("/api/entrenamientos", json={"entorno": "cartpole",
+                                                        "metodo": "experto"}).json()
+    assert gestor.esperar(trabajo["id"], 30)["estado"] == "fallido"
+    [cortado] = cliente.get("/api/entrenamientos/cortados").json()
+    assert cortado["id"] == trabajo["argumentos"]["en_curso"]
+
+
+def test_al_apagar_el_servidor_las_carpetas_se_quedan(tmp_path, monkeypatch) -> None:
+    """Uno en marcha y otro en la cola: al apagar se cancelan, pero no los ha cancelado el
+    usuario, así que al volver a arrancar salen como cortados."""
+    _con_tarea(monkeypatch, "tareas_app:contar_hasta_orden")
+    ruta = configs_con_biblioteca(tmp_path)
+    gestor = GestorTrabajos(1)
+    with TestClient(crear_app(ruta, gestor)) as cliente:
+        ids = [cliente.post("/api/entrenamientos", json={
+            "entorno": "cartpole", "metodo": "experto"}).json()["argumentos"]["en_curso"]
+            for _ in range(2)]
+    # Al salir del with se apaga la app, que cierra el gestor.
+    assert all(t["estado"] == "cancelado" for t in gestor.listar())
+    otro = GestorTrabajos(1)
+    with TestClient(crear_app(ruta, otro)) as cliente:
+        lista = cliente.get("/api/entrenamientos/cortados").json()
+    otro.cerrar()
+    assert sorted(c["id"] for c in lista) == sorted(ids)
 
 
 # --- Referencias a la biblioteca -------------------------------------------------------------

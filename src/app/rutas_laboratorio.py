@@ -10,7 +10,8 @@ Un entrenamiento lo hace su trabajador (src/training/trabajadores.py) en su prop
 proceso. Al encolarlo, la ruta le crea su carpeta en ``<biblioteca>/.en_curso/``
 (src/data/en_curso.py) con los argumentos, donde el trabajador guarda sus checkpoints:
 así, si se corta (también antes del primer checkpoint o mientras espera en la cola),
-se puede retomar con los mismos argumentos: GET /entrenamientos/cortados los lista, y
+se puede retomar con los mismos argumentos (si el usuario lo cancela, se borra):
+GET /entrenamientos/cortados los lista, y
 cada uno se reanuda (POST .../reanudar, con la vista y W&B que se quieran) o se
 descarta (DELETE). Un entrenamiento está cortado si su carpeta no es la de ningún
 entrenamiento en la cola o en marcha (``en_curso`` en sus argumentos públicos) ni la
@@ -304,9 +305,15 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
         return cfg, efectiva
 
     def encolar(metodo: str, argumentos: dict[str, Any], id_en_curso: str) -> dict[str, Any]:
-        """Encola el trabajador del método con sus argumentos y los públicos."""
+        """Encola el trabajador del método con sus argumentos y los públicos.
+
+        Si el usuario lo cancela, su carpeta se borra cuando el proceso ya ha muerto; si
+        se corta (falla o se apaga el servidor), se queda para reanudarlo.
+        """
+        carpeta = Path(argumentos["checkpoint"])
         return gestor.crear("entrenamiento", TAREAS_ENTRENAMIENTO[metodo], argumentos,
-                            publicos=publicos_entrenamiento(metodo, argumentos, id_en_curso))
+                            publicos=publicos_entrenamiento(metodo, argumentos, id_en_curso),
+                            al_cancelar=lambda: borrar_en_curso(carpeta))
 
     def rutas_servidor() -> dict[str, Any]:
         """Los argumentos del trabajador que dependen del servidor, no del entrenamiento."""

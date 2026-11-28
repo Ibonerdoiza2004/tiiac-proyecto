@@ -211,3 +211,44 @@ def test_un_cortado_se_lista_y_se_reanuda_por_la_api(app, metodo, ajustes, unida
     historial = gestor.historial(otro["id"])
     assert [m[unidad] for m in historial] == list(range(1, len(historial) + 1))
     assert _en_curso(raiz) == [] and cliente.get("/api/entrenamientos/cortados").json() == []
+
+
+LARGO = {"experto": {"pasos_totales": 10_000_000}}
+
+
+def test_cancelar_borra_el_checkpoint(app):
+    cliente, gestor, raiz = app
+    trabajo = cliente.post("/api/entrenamientos", json={
+        "entorno": "cartpole", "metodo": "experto", "ajustes": LARGO}).json()
+    carpeta = raiz / CARPETA_EN_CURSO / trabajo["argumentos"]["en_curso"]
+    esperar_hasta(lambda: (carpeta / "checkpoint.pt").is_file(), LIMITE)
+    assert cliente.post(f"/api/trabajos/{trabajo['id']}/cancelar").status_code == 200
+    assert gestor.esperar(trabajo["id"], LIMITE)["estado"] == "cancelado"
+    esperar_hasta(lambda: not carpeta.exists(), LIMITE)
+    assert cliente.get("/api/entrenamientos/cortados").json() == []
+
+
+def test_apagar_conserva_el_checkpoint_y_se_retoma_al_volver(tmp_path):
+    ruta, raiz = _configs(tmp_path), tmp_path / "biblioteca"
+    gestor = GestorTrabajos(1)
+    with TestClient(crear_app(ruta, gestor)) as cliente:
+        trabajo = cliente.post("/api/entrenamientos", json={
+            "entorno": "cartpole", "metodo": "experto", "ajustes": LARGO}).json()
+        carpeta = raiz / CARPETA_EN_CURSO / trabajo["argumentos"]["en_curso"]
+        esperar_hasta(lambda: len(gestor.historial(trabajo["id"])) >= 3, LIMITE)
+    assert gestor.obtener(trabajo["id"])["estado"] == "cancelado"  # al apagar
+    assert (carpeta / "checkpoint.pt").is_file()
+    otro = GestorTrabajos(1)
+    with TestClient(crear_app(ruta, otro)) as cliente:
+        [cortado] = cliente.get("/api/entrenamientos/cortados").json()
+        assert cortado["id"] == carpeta.name and cortado["checkpoint"]
+        reanudado = cliente.post(f"/api/entrenamientos/cortados/{carpeta.name}/reanudar",
+                                 json={}).json()
+        guardadas = len(gestor.historial(trabajo["id"]))
+        esperar_hasta(lambda: len(otro.historial(reanudado["id"])) > guardadas, LIMITE)
+        otro.enviar_orden(reanudado["id"], {"tipo": "finalizar"})
+        final = otro.esperar(reanudado["id"], LIMITE)
+    otro.cerrar()
+    assert final["estado"] == "terminado", final["error"]
+    assert final["resultado"]["resumen"]["reanudado_desde"]
+    assert not carpeta.exists()
