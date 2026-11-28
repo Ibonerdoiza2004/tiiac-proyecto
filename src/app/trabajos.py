@@ -895,6 +895,12 @@ class GestorTrabajos:
         Los procesos que siguen vivos al acabar el plazo se matan (SIGKILL) y se
         espera a que el sistema los recoja: al volver no queda ningún hijo vivo.
 
+        También espera a los al_cancelar de lo que el usuario canceló justo antes, pero
+        como mucho ``ESPERA_TERMINAR * 2`` segundos: no promete completarlos, para que un
+        al_cancelar colgado no impida apagar. Lo que quede a medias (por ejemplo, la
+        carpeta de un entrenamiento cancelado) se trata como si no se hubiera cancelado
+        (sale como cortado y se descarta a mano).
+
         Args:
             timeout: Segundos como mucho para esperar a que terminen por las buenas.
         """
@@ -926,7 +932,8 @@ class GestorTrabajos:
                     lambda: all(t.estado in ESTADOS_FINALES for t in pendientes),
                     ESPERA_TERMINAR * 2)
             # Los al_cancelar de lo que canceló el usuario (por ejemplo, borrar su carpeta
-            # de checkpoints): si no, el proceso de la API podría salir a medias.
+            # de checkpoints): si no, el proceso de la API podría salir a medias. Con
+            # límite (ver el docstring): borrar un checkpoint tarda milisegundos.
             self._cerrojo.wait_for(lambda: self._al_cancelar_pendientes == 0,
                                    ESPERA_TERMINAR * 2)
             # El repartidor termina después de repartir lo que ya estaba en la cola.

@@ -19,6 +19,9 @@ un entrenamiento (los prepara la ruta POST /api/entrenamientos):
 - ``semilla``: semilla efectiva (la del esquema si el usuario no puso otra).
 - ``vista``: si la vista empieza encendida.
 - ``wandb``: ``{"activo": bool, "grupo": str | None}``.
+- ``huella_config``: huella_configuracion de la configuración que validó la ruta al
+  encolarlo (None, sin comprobar). Si al arrancar configs/ da otra (cambió mientras
+  esperaba en la cola), el trabajo falla antes de entrenar.
 - Solo BC y GAIL: ``datos`` (ids de conjuntos y subconjuntos de la biblioteca, que se
   preparan con preparar_datos: un conjunto con splits tal cual, si no, un combinado) y
   ``cantidad`` (partidas de train que se usan, las N primeras; None, todas). La semilla
@@ -69,6 +72,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -95,7 +99,7 @@ from src.training.evaluacion import config_evaluacion, predecir_accion
 from src.training.gail import cargar_gail, entrenar_gail, guardar_gail
 from src.training.trpo import cargar_experto, entrenar_experto, guardar_experto
 from src.training.vista import CallbackVista, EntornoVista
-from src.utils.configuracion import TipoEntorno, resolver_configuracion
+from src.utils.configuracion import TipoEntorno, huella_configuracion, resolver_configuracion
 from src.utils.procedencia import a_json
 from src.utils.tracking import (abrir_run, nombre_artefacto, registrar, registrar_resumen,
                                 subir_artefacto, terminar_run)
@@ -105,7 +109,7 @@ from src.utils.validacion import es_entero_positivo, es_real_finito, es_semilla
 # Claves que tiene que traer argumentos en un entrenamiento de cada método.
 ARGUMENTOS_ENTRENAMIENTO = frozenset({"ruta_config", "biblioteca", "calidad_jpeg", "entorno",
                                       "nombre", "ajustes", "semilla", "vista", "wandb",
-                                      "checkpoint"})
+                                      "huella_config", "checkpoint"})
 ARGUMENTOS_IMITACION = ARGUMENTOS_ENTRENAMIENTO | {"datos", "cantidad"}
 ARGUMENTOS_POR_METODO = {"experto": ARGUMENTOS_ENTRENAMIENTO, "gail": ARGUMENTOS_IMITACION,
                          "bc": ARGUMENTOS_IMITACION}
@@ -156,6 +160,10 @@ def comprobar_argumentos_entrenamiento(argumentos: object,
             or (wandb["activo"] and not wandb["grupo"])):
         raise ValueError("wandb debe ser {\"activo\": bool, \"grupo\": texto o None}, con "
                          "grupo si está activo")
+    huella = argumentos["huella_config"]
+    if huella is not None and not (isinstance(huella, str) and re.fullmatch(r"[0-9a-f]{64}",
+                                                                             huella)):
+        raise ValueError("huella_config debe ser un SHA-256 (64 hexadecimales) o None")
     if metodo != "experto":
         datos = argumentos["datos"]
         if (not isinstance(datos, list) or not datos
@@ -365,9 +373,18 @@ def _fps(entorno: gym.Env, cfg: dict[str, Any]) -> int:
 
 
 def _config(argumentos: dict[str, Any]) -> dict[str, Any]:
-    """Perfil del entorno con los ajustes del usuario; sin W&B si no se pidió."""
+    """Perfil del entorno con los ajustes del usuario; sin W&B si no se pidió.
+
+    Raises:
+        ValueError: Si no es la configuración que validó la ruta (huella_config).
+    """
     cfg = resolver_configuracion(Path(argumentos["ruta_config"]), argumentos["entorno"],
                                  argumentos["ajustes"])
+    if (argumentos["huella_config"] is not None
+            and huella_configuracion(cfg) != argumentos["huella_config"]):
+        raise ValueError("configs/ cambió desde que se encoló el entrenamiento: no se entrena "
+                         "con una configuración sin validar. Reanúdalo (se comprueba con la "
+                         "nueva) o descártalo")
     if not argumentos["wandb"]["activo"]:
         cfg["wandb"]["modo"] = "disabled"
     return cfg

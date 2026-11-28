@@ -541,7 +541,12 @@ reanudar si cambian los argumentos que definen el entrenamiento o la configuraci
 resuelta. Mientras un entrenamiento usa su carpeta, la tiene reservada: otro con la
 misma carpeta (por ejemplo, al pulsar dos veces «Reanudar») se rechaza al momento. Al terminar bien, la carpeta se borra, y también si el usuario
 lo cancela (en la cola, en marcha o en pausa; se borra cuando el proceso ya ha muerto).
-Si falla o se apaga el servidor, se queda para reanudarlo. BC guarda un checkpoint por época, el
+Si falla o se apaga el servidor, se queda para reanudarlo. Al apagar, el servidor espera
+como mucho 10 s (`ESPERA_TERMINAR * 2`) a que se borren las carpetas de lo que se acaba
+de cancelar; si no da tiempo, la carpeta sale como cortada y se descarta a mano. Si
+`configs/` cambia mientras un entrenamiento espera en la cola, el trabajador no lo
+entrena con la configuración nueva sin validar (compara su huella con la que validó la
+ruta): falla, queda como cortado y al reanudarlo se comprueba con la nueva. BC guarda un checkpoint por época, el
 experto tras cada evaluación (cada `experto.evaluar_cada` iteraciones) y GAIL tras cada
 validación (cada `gail.evaluar_cada`). BC no juega partidas, así que, reanudado, acaba
 exactamente igual que sin cortar. El experto y GAIL sí las juegan, y los entornos no se

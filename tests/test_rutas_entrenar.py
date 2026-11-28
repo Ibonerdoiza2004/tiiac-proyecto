@@ -136,7 +136,8 @@ def test_un_bc_por_la_api_es_el_del_trabajador(app, tmp_path):
         "ruta_config": str(tmp_path / "configs" / "default.yaml"), "biblioteca": str(raiz),
         "calidad_jpeg": 80, "entorno": "cartpole", "nombre": publicos["nombre"], "ajustes": {},
         "semilla": publicos["semilla"], "vista": False,
-        "wandb": {"activo": False, "grupo": None}, "checkpoint": None, "datos": datos,
+        "wandb": {"activo": False, "grupo": None}, "huella_config": None, "checkpoint": None,
+        "datos": datos,
         "cantidad": 2}, CanalFalso())
     biblioteca = Biblioteca(raiz, entornos_gym(CONFIGS / "default.yaml"))
 
@@ -318,3 +319,33 @@ def test_datos_combinados_y_cantidad_por_la_api(app, metodo):
     assert combinado["valido"] and combinado["fuente"] == "combinado"
     assert combinado["detalles"]["partidas"] == 9
     assert resumen["cantidad"] == 6
+
+
+def test_si_configs_cambia_en_la_cola_no_entrena_y_se_puede_reanudar(tmp_path):
+    """Regresión (revisión del PR): el trabajador entrenaba con la configuración nueva,
+    que nadie había validado. Ahora falla antes de entrenar, la carpeta se queda como
+    cortado y al reanudarlo se comprueba con la configuración nueva."""
+    ruta, raiz = _configs(tmp_path), tmp_path / "biblioteca"
+    gestor = GestorTrabajos(1)
+    with TestClient(crear_app(ruta, gestor)) as cliente:
+        ocupado = gestor.crear("entrenamiento", "tareas_app:contar_hasta_orden")
+        trabajo = cliente.post("/api/entrenamientos", json={"entorno": "cartpole",
+                                                            "metodo": "experto"}).json()
+        assert trabajo["estado"] == "en_cola"
+        perfil = ruta.parent / "entornos" / "cartpole.yaml"
+        contenido = yaml.safe_load(perfil.read_text(encoding="utf-8"))
+        contenido.setdefault("experto", {})["episodios_evaluacion"] = 3
+        perfil.write_text(yaml.safe_dump(contenido, allow_unicode=True), encoding="utf-8")
+        gestor.enviar_orden(ocupado["id"], {"tipo": "finalizar"})
+        final = gestor.esperar(trabajo["id"], LIMITE)
+        assert final["estado"] == "fallido"
+        assert "configs/ cambió desde que se encoló" in final["error"]
+        biblioteca = Biblioteca(raiz, entornos_gym(CONFIGS / "default.yaml"))
+        assert [e for e in biblioteca.listar() if e["tipo"] == "experto"] == []
+        [cortado] = cliente.get("/api/entrenamientos/cortados").json()
+        assert cortado["id"] == trabajo["argumentos"]["en_curso"]
+        reanudado = cliente.post(f"/api/entrenamientos/cortados/{cortado['id']}/reanudar",
+                                 json={}).json()
+        final = gestor.esperar(reanudado["id"], LIMITE)
+    gestor.cerrar()
+    assert final["estado"] == "terminado", final["error"]

@@ -29,6 +29,7 @@ import torch
 
 from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_CHECKPOINT, escribir_argumentos,
                                leer_argumentos)
+from src.utils.configuracion import SECCIONES_LIBRES
 from src.utils.procedencia import a_json
 
 FORMATO_CHECKPOINT = "tiiac-checkpoint"
@@ -36,8 +37,6 @@ VERSION_CHECKPOINT = 1
 # Argumentos que definen el entrenamiento: para reanudar tienen que ser los mismos. Los
 # demás (vista, W&B, calidad de la vista, rutas) pueden cambiar.
 CLAVES_REANUDAR = ("entorno", "nombre", "ajustes", "semilla", "datos", "cantidad")
-# Partes de la configuración resuelta que pueden cambiar al reanudar.
-SECCIONES_LIBRES = ("wandb", "origen")
 
 
 def _a_json(argumentos: dict[str, Any]) -> Any:

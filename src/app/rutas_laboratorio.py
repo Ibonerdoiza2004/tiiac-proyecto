@@ -39,7 +39,7 @@ from src.data.biblioteca import (CARPETA_EN_CURSO, INTENTOS_ID, Biblioteca, es_i
 from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_CHECKPOINT, CarpetaOcupada,
                                borrar_en_curso, crear_carpeta_nueva, en_uso,
                                escribir_argumentos, leer_argumentos, ocupada)
-from src.utils.configuracion import TipoEntorno, resolver_configuracion
+from src.utils.configuracion import TipoEntorno, huella_configuracion, resolver_configuracion
 
 PENDIENTE_JUGAR = ("Todavía no implementado: las sesiones llegan con la rama "
                    "laboratorio-jugar-api.")
@@ -380,11 +380,14 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
         semilla = (peticion.semilla if peticion.semilla is not None
                    else semilla_por_defecto(cfg, peticion.metodo))
         # Lo que recibe el trabajador, con las rutas del servidor: no sale de él. Lleva el
-        # nombre, la semilla y la cantidad ya resueltos, los que ve el navegador.
+        # nombre, la semilla y la cantidad ya resueltos, los que ve el navegador, y la
+        # huella de la configuración validada: si configs/ cambia mientras espera en la
+        # cola, el trabajador no entrena con la nueva sin validar.
         argumentos = {**rutas_servidor(), "entorno": peticion.entorno.value,
                       "nombre": nombre_modelo(peticion, cfg["entorno"]["id"]),
                       "ajustes": peticion.ajustes, "semilla": semilla, "vista": peticion.vista,
-                      "wandb": config_wandb(peticion, dashboard)}
+                      "wandb": config_wandb(peticion, dashboard),
+                      "huella_config": huella_configuracion(cfg)}
         if peticion.metodo != "experto":
             argumentos |= {"datos": list(peticion.datos), "cantidad": cantidad}
         with turno_en_curso:
@@ -454,10 +457,13 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                  if activo else None)
         # La cantidad guardada es la efectiva: si configs/ cambió el reparto y ya no
         # caben, da 422 como al crearlo.
-        comprobar_entrenamiento(TipoEntorno(publicos["entorno"]), metodo, publicos["ajustes"],
-                                publicos["datos"], publicos["cantidad"], activo)
+        cfg, _ = comprobar_entrenamiento(TipoEntorno(publicos["entorno"]), metodo,
+                                         publicos["ajustes"], publicos["datos"],
+                                         publicos["cantidad"], activo)
+        # La huella, la de la configuración de ahora, que es la que se ha comprobado.
         argumentos |= {**rutas_servidor(), "vista": vista,
-                       "wandb": {"activo": activo, "grupo": grupo}, "checkpoint": str(carpeta)}
+                       "wandb": {"activo": activo, "grupo": grupo},
+                       "huella_config": huella_configuracion(cfg), "checkpoint": str(carpeta)}
         escribir_argumentos(carpeta, metodo, argumentos)
         return encolar(metodo, argumentos, id_cortado)
 

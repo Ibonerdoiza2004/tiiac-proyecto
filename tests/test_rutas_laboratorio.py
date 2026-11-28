@@ -349,6 +349,10 @@ def test_lo_que_recibe_el_trabajador_y_lo_que_ve_el_navegador(cliente, raiz, enc
     assert Path(argumentos["ruta_config"]).name == "default.yaml"
     assert argumentos["wandb"] == {"activo": False, "grupo": None}
     assert argumentos["vista"] is (metodo != "bc")
+    # La huella de la configuración que ha validado (la del trabajador al arrancar).
+    from src.utils.configuracion import huella_configuracion
+    assert argumentos["huella_config"] == huella_configuracion(resolver_configuracion(
+        Path(argumentos["ruta_config"]), "cartpole", argumentos["ajustes"]))
     # Su carpeta, en .en_curso, con los argumentos ya escritos.
     carpeta = Path(argumentos["checkpoint"])
     assert carpeta.parent == raiz / CARPETA_EN_CURSO
@@ -801,6 +805,29 @@ def test_reanudar_con_datos_que_ya_no_estan_o_ajustes_que_ya_no_valen(cliente_y_
     respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar", json={})
     assert respuesta.status_code == 422 and "No hay ningún elemento" in respuesta.json()["detail"]
     assert carpeta.is_dir()  # sigue cortado
+
+
+def test_reanudar_tras_cambiar_configs_lleva_la_huella_nueva(tmp_path, monkeypatch) -> None:
+    from src.utils.configuracion import huella_configuracion
+
+    ruta = configs_con_biblioteca(tmp_path)
+    raiz = tmp_path / "biblioteca"
+    gestor = GestorTrabajos(1)
+    with TestClient(crear_app(ruta, gestor)) as cliente:
+        id_cortado = _cortado(cliente, gestor, raiz)
+        llamadas = []
+        original = gestor.crear
+        monkeypatch.setattr(gestor, "crear", lambda tipo, tarea, argumentos, **k: (
+            llamadas.append(argumentos), original(tipo, tarea, argumentos, **k))[1])
+        perfil = ruta.parent / "entornos" / "cartpole.yaml"
+        contenido = yaml.safe_load(perfil.read_text(encoding="utf-8"))
+        contenido.setdefault("experto", {})["evaluar_cada"] = 7
+        perfil.write_text(yaml.safe_dump(contenido, allow_unicode=True), encoding="utf-8")
+        assert cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                            json={}).status_code == 201
+    gestor.cerrar()
+    assert llamadas[0]["huella_config"] == huella_configuracion(
+        resolver_configuracion(ruta, "cartpole", {}))
 
 
 def test_reanudar_con_menos_partidas_de_train_da_422(tmp_path) -> None:

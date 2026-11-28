@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 from collections.abc import Mapping
 from copy import deepcopy
 from enum import Enum
@@ -26,6 +28,10 @@ class TipoEntorno(str, Enum):
 # todavía no están congelados: la configuración se resuelve y se pueden generar, pero el
 # experimento completo se niega a empezar hasta que se sustituya por los valores reales.
 DATOS_PENDIENTES = "pendiente"
+# Partes de la configuración resuelta que no definen un entrenamiento: si registra en W&B
+# (y dónde) y de qué archivos sale (origen, con rutas). Pueden cambiar entre encolarlo y
+# arrancarlo o al reanudarlo; lo demás no (huella_configuracion, src/training/checkpoints.py).
+SECCIONES_LIBRES = ("wandb", "origen")
 
 
 def dato_congelado(cfg: dict, clave: str) -> Any:
@@ -205,3 +211,21 @@ def resolver_configuracion(
         "archivos": [ruta_base_registrada, ruta_perfil_registrada],
     }
     return cfg
+
+
+def huella_configuracion(cfg: Mapping[str, Any]) -> str:
+    """SHA-256 de una configuración resuelta sin SECCIONES_LIBRES.
+
+    La ruta que encola un entrenamiento la calcula con la configuración que ha
+    validado, y el trabajador la compara con la que resuelve al arrancar: si configs/
+    cambió mientras esperaba en la cola, no entrena con algo que nadie ha validado.
+
+    Args:
+        cfg: Configuración de resolver_configuracion (con los ajustes del usuario).
+
+    Returns:
+        64 caracteres hexadecimales; no depende del orden de las claves.
+    """
+    contenido = {clave: valor for clave, valor in cfg.items() if clave not in SECCIONES_LIBRES}
+    texto = json.dumps(contenido, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()

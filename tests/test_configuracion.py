@@ -16,7 +16,8 @@ from src.data.loaders import construir_loaders_bc
 from src.data.splits import crear_splits
 from src.data.tipos import Trayectoria
 from src.models.factory import construir_politica_bc
-from src.utils.configuracion import (DATOS_PENDIENTES, TipoEntorno, dato_congelado,
+from src.utils.configuracion import (DATOS_PENDIENTES, SECCIONES_LIBRES, TipoEntorno,
+                                     dato_congelado, huella_configuracion,
                                      resolver_configuracion)
 from src.utils.seed import crear_generador
 
@@ -418,3 +419,22 @@ def test_crear_parser_rechaza_entornos_y_opciones_desconocidos(argv, capsys):
         crear_parser(None).parse_args(argv)
     assert salida.value.code == 2
 
+
+# --- huella_configuracion --------------------------------------------------------------------
+
+def test_huella_de_la_configuracion():
+    cfg = resolver_configuracion(BASE, "cartpole")
+    huella = huella_configuracion(cfg)
+    assert len(huella) == 64 and set(huella) <= set("0123456789abcdef")
+    # La misma, y sin depender del orden de las claves.
+    assert huella_configuracion(resolver_configuracion(BASE, "cartpole")) == huella
+    assert huella_configuracion(dict(reversed(list(cfg.items())))) == huella
+    # Las secciones libres no cuentan.
+    assert SECCIONES_LIBRES == ("wandb", "origen")
+    otra = {**cfg, "wandb": {"modo": "online"}, "origen": {"base": "otra/ruta.yaml"}}
+    assert huella_configuracion(otra) == huella
+    # Cualquier otra cosa, sí: un ajuste, otro entorno.
+    con_ajuste = resolver_configuracion(BASE, "cartpole",
+                                        {"bc": {"learning_rate": 0.5}})
+    assert huella_configuracion(con_ajuste) != huella
+    assert huella_configuracion(resolver_configuracion(BASE, "acrobot")) != huella
