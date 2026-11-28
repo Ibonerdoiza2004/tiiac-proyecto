@@ -461,11 +461,16 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                                          publicos["ajustes"], publicos["datos"],
                                          publicos["cantidad"], activo)
         # La huella, la de la configuración de ahora, que es la que se ha comprobado.
-        argumentos |= {**rutas_servidor(), "vista": vista,
-                       "wandb": {"activo": activo, "grupo": grupo},
-                       "huella_config": huella_configuracion(cfg), "checkpoint": str(carpeta)}
-        escribir_argumentos(carpeta, metodo, argumentos)
-        return encolar(metodo, argumentos, id_cortado)
+        nuevos = {**argumentos, **rutas_servidor(), "vista": vista,
+                  "wandb": {"activo": activo, "grupo": grupo},
+                  "huella_config": huella_configuracion(cfg), "checkpoint": str(carpeta)}
+        escribir_argumentos(carpeta, metodo, nuevos)
+        try:
+            return encolar(metodo, nuevos, id_cortado)
+        except Exception:
+            # No se ha encolado: el cortado se queda con los argumentos de antes.
+            escribir_argumentos(carpeta, metodo, argumentos)
+            raise
 
     @router.delete("/entrenamientos/cortados/{id_cortado}", status_code=204,
                    tags=["entrenamientos"])

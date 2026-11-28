@@ -858,15 +858,22 @@ def test_reanudar_con_menos_partidas_de_train_da_422(tmp_path) -> None:
 def test_si_no_se_puede_reanudar_el_cortado_se_queda(cliente_y_gestor, raiz,
                                                      monkeypatch) -> None:
     cliente, gestor = cliente_y_gestor
-    id_cortado = _cortado(cliente, gestor, raiz)
+    id_cortado = _cortado(cliente, gestor, raiz, vista=True)
 
     def falla(*_args, **_kwargs):
         raise OperacionNoValida("El gestor está cerrado")
 
+    from src.data.en_curso import ARCHIVO_ARGUMENTOS
+
+    archivo = raiz / CARPETA_EN_CURSO / id_cortado / ARCHIVO_ARGUMENTOS
+    antes = archivo.read_text(encoding="utf-8")
     monkeypatch.setattr(gestor, "crear", falla)
-    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar", json={})
+    respuesta = cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                             json={"vista": False})
     assert respuesta.status_code == 409
     assert [c["id"] for c in cliente.get("/api/entrenamientos/cortados").json()] == [id_cortado]
+    # Regresión (revisión del PR): se quedaba con la vista pedida, que nunca se encoló.
+    assert archivo.read_text(encoding="utf-8") == antes
 
 
 def test_descartar_uno_que_otro_proceso_reserva_justo_entonces(cliente_y_gestor, raiz,
