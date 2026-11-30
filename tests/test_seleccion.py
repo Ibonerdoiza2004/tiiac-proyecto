@@ -24,7 +24,8 @@ from src.data.demostraciones import (cargar_demostraciones, fuente_demostracione
 from src.data.seleccion import (FORMATO_SUBCONJUNTO, VERSION_SUBCONJUNTO, cargar_subconjunto,
                                 clave_seleccion, combinar_demostraciones,
                                 comprobar_subconjunto, crear_subconjunto,
-                                identidades_originales, partidas_train, preparar_datos,
+                                identidades_originales, partidas_de, partidas_train,
+                                preparar_datos,
                                 proporcion_validacion, repartir_combinado, resumen_seleccion,
                                 retornos_train)
 from src.data.splits import (cargar_splits, crear_splits, guardar_splits, huella_archivo,
@@ -885,3 +886,110 @@ def test_partidas_train_rechaza_lo_mismo_que_preparar(biblioteca):
             partidas_train(biblioteca, ids, _cfg())
         with pytest.raises(ValueError, match=mensaje):
             preparar_datos(biblioteca, ids, _cfg())
+
+
+# --- partidas de unas demostraciones, sin cargarlas ------------------------------------------
+
+DESORDENADAS = {7: 3, 2: 5, 9: 4, 0: 6, 4: 2, 5: 7}  # ids fuera de orden en el NPZ
+
+
+def _esperadas(biblioteca: Biblioteca, id_conjunto: str, ids=None, con_splits: bool = True):
+    """Lo que tiene que dar partidas_de, sacado de las partidas cargadas de verdad."""
+    carpeta = biblioteca.ruta(id_conjunto)
+    partidas, _ = cargar_demostraciones(carpeta / "demostraciones.npz", CARTPOLE_OBS,
+                                        spaces.Discrete(2))
+    split, orden = {}, {}
+    if con_splits:
+        splits = cargar_splits(carpeta / "splits.json",
+                               huella_archivo(carpeta / "demostraciones.npz"),
+                               [p.id_episodio for p in partidas])
+        split = {**dict.fromkeys(splits.validacion, "validacion"),
+                 **dict.fromkeys(splits.train, "train")}
+        orden = {i: k for k, i in enumerate(splits.train)}
+    elegidas = [p for p in partidas if ids is None or p.id_episodio in ids]
+    return [{"id_episodio": p.id_episodio, "pasos": p.numero_pasos,
+             "retorno": retorno_partida(p), "split": split.get(p.id_episodio),
+             "orden_train": orden.get(p.id_episodio)}
+            for p in sorted(elegidas, key=lambda p: p.id_episodio)]
+
+
+def test_partidas_de_un_conjunto_con_splits(biblioteca):
+    conjunto = _anadir_cartpole(biblioteca, DESORDENADAS, splits=True)
+    partidas = partidas_de(biblioteca, conjunto)
+    assert partidas == _esperadas(biblioteca, conjunto)
+    assert [p["id_episodio"] for p in partidas] == sorted(DESORDENADAS)
+    assert {p["split"] for p in partidas} == {"train", "validacion"}
+    # orden_train es una permutación de 0..n−1 de las de train.
+    orden = sorted(p["orden_train"] for p in partidas if p["split"] == "train")
+    assert orden == list(range(len(orden)))
+    # Es la ayuda para elegir cuántas usar: retornos_train sale de aquí.
+    de_train = sorted((p for p in partidas if p["split"] == "train"),
+                      key=lambda p: p["orden_train"])
+    assert retornos_train(biblioteca, conjunto) == [p["retorno"] for p in de_train]
+
+
+def test_partidas_de_un_conjunto_sin_splits(biblioteca):
+    conjunto = _anadir_cartpole(biblioteca, DESORDENADAS)
+    partidas = partidas_de(biblioteca, conjunto)
+    assert partidas == _esperadas(biblioteca, conjunto, con_splits=False)
+    assert all(p["split"] is None and p["orden_train"] is None for p in partidas)
+
+
+def test_partidas_de_un_subconjunto(biblioteca):
+    """Las suyas, del NPZ de su conjunto, sin reparto aunque el conjunto tenga splits."""
+    conjunto = _anadir_cartpole(biblioteca, DESORDENADAS, splits=True)
+    sub = crear_subconjunto(biblioteca, conjunto, [9, 0, 4], "tres")["id"]
+    partidas = partidas_de(biblioteca, sub)
+    esperadas = _esperadas(biblioteca, conjunto, ids={9, 0, 4}, con_splits=False)
+    assert partidas == esperadas
+    assert [p["id_episodio"] for p in partidas] == [0, 4, 9]
+
+
+def test_partidas_de_un_combinado_son_las_que_usa_el_entrenamiento(biblioteca):
+    """Las N primeras de orden_train son el subconjunto de N con el que se entrena."""
+    a = _anadir_cartpole(biblioteca, {0: 3, 1: 4, 2: 5})
+    b = _anadir_cartpole(biblioteca, {0: 6, 1: 7, 2: 8}, base=0.2)
+    combinado = preparar_datos(biblioteca, [a, b], _cfg())
+    partidas = partidas_de(biblioteca, combinado)
+    _, _, splits = _cargar(biblioteca, combinado)
+    assert partidas == _esperadas(biblioteca, combinado)
+    por_orden = sorted((p for p in partidas if p["split"] == "train"),
+                       key=lambda p: p["orden_train"])
+    for n, ids in splits.subconjuntos.items():
+        assert tuple(p["id_episodio"] for p in por_orden[:n]) == ids
+
+
+def test_partidas_de_no_carga_las_partidas(biblioteca, monkeypatch):
+    from src.data import seleccion
+
+    conjunto = _anadir_cartpole(biblioteca, DESORDENADAS, splits=True)
+    sub = crear_subconjunto(biblioteca, conjunto, [2, 5], "dos")["id"]
+
+    def prohibido(*_args, **_kwargs):
+        raise AssertionError("no debería cargar las partidas")
+
+    monkeypatch.setattr(seleccion, "cargar_demostraciones", prohibido)
+    monkeypatch.setattr(seleccion, "cargar_subconjunto", prohibido)
+    assert len(partidas_de(biblioteca, conjunto)) == len(DESORDENADAS)
+    assert len(partidas_de(biblioteca, sub)) == 2
+
+
+def test_partidas_de_lo_que_no_son_demostraciones_validas(biblioteca):
+    def escribir_experto(carpeta: Path) -> None:
+        (carpeta / "modelo.zip").write_bytes(b"x")
+        (carpeta / "experto.json").write_text("{}")
+
+    experto = agregar_nuevo(biblioteca.raiz, "cartpole", "experto", "e", "dashboard",
+                            escribir_experto)["id"]
+    roto = agregar_nuevo(biblioteca.raiz, "cartpole", "demostraciones", "roto", "dashboard",
+                         lambda c: (c / "demostraciones.npz").write_bytes(b"no"))["id"]
+    conjunto = _anadir_cartpole(biblioteca, {0: 3, 1: 4})
+    huerfano = crear_subconjunto(biblioteca, conjunto, [1], "sin conjunto")["id"]
+    shutil.rmtree(biblioteca.ruta(conjunto))
+    with pytest.raises(KeyError):
+        partidas_de(biblioteca, "b" * 12)
+    with pytest.raises(ValueError, match="no son demostraciones: es de tipo experto"):
+        partidas_de(biblioteca, experto)
+    for id_elemento in (roto, huerfano):
+        with pytest.raises(ValueError, match="no son válidas"):
+            partidas_de(biblioteca, id_elemento)

@@ -600,11 +600,55 @@ def partidas_train(biblioteca: Biblioteca, ids: Sequence[str], cfg: Mapping[str,
     return len(splits.train)
 
 
+def partidas_de(biblioteca: Biblioteca, id_elemento: str) -> list[dict[str, Any]]:
+    """Las partidas de unas demostraciones, sin cargarlas: pasos, retorno y reparto.
+
+    Lee solo el manifiesto y las recompensas del NPZ (resumen_demostraciones y
+    retornos_por_partida). En un conjunto con splits, ``split`` dice si la partida es de
+    train o de validación y ``orden_train`` su posición en train: con N partidas, BC y
+    GAIL entrenan con las de posición 0 a N − 1. En un conjunto sin splits y en un
+    subconjunto (que toma sus partidas del NPZ de su conjunto) los dos son None: se
+    reparten al entrenar.
+
+    Args:
+        biblioteca: Índice de la biblioteca.
+        id_elemento: Conjunto o subconjunto.
+
+    Returns:
+        ``{"id_episodio", "pasos", "retorno", "split", "orden_train"}`` de cada partida,
+        en orden de id_episodio (PartidaBibliotecaApi en src/app/contrato.py).
+
+    Raises:
+        KeyError: Si no existe.
+        ValueError: Si no son demostraciones o no son válidas.
+    """
+    elemento = biblioteca.obtener(id_elemento)
+    if elemento["tipo"] != "demostraciones":
+        raise ValueError(f"{id_elemento} no son demostraciones: es de tipo {elemento['tipo']}")
+    if not elemento["valido"]:
+        raise ValueError(f"Las demostraciones {id_elemento} no son válidas: "
+                         f"{elemento['motivo']}")
+    npz, elegidas = _npz_de(biblioteca, elemento)
+    pasos = resumen_demostraciones(npz)["pasos_por_partida"]
+    retornos = retornos_por_partida(npz)
+    split: dict[int, str] = {}
+    orden: dict[int, int] = {}
+    # Un subconjunto no tiene splits (la biblioteca da splits False en sus detalles).
+    if elemento["detalles"].get("splits"):
+        splits = cargar_splits(npz.parent / ARCHIVO_SPLITS, huella_archivo(npz), list(pasos))
+        split = dict.fromkeys(splits.validacion, "validacion") | dict.fromkeys(splits.train,
+                                                                                "train")
+        orden = {int(i): posicion for posicion, i in enumerate(splits.train)}
+    ids = sorted(int(i) for i in (pasos if elegidas is None else elegidas))
+    return [{"id_episodio": i, "pasos": int(pasos[i]), "retorno": float(retornos[i]),
+             "split": split.get(i), "orden_train": orden.get(i)} for i in ids]
+
+
 def retornos_train(biblioteca: Biblioteca, id_conjunto: str) -> list[float]:
     """Retorno de cada partida de train de un conjunto con splits, en el orden de train.
 
     Ayuda a elegir cuántas partidas usar en BC y GAIL: con N, se entrena con las N
-    primeras de esta lista.
+    primeras de esta lista. Sale de partidas_de.
 
     Raises:
         ValueError: Si no es un conjunto válido con splits.
@@ -612,9 +656,6 @@ def retornos_train(biblioteca: Biblioteca, id_conjunto: str) -> list[float]:
     elemento = _conjunto(biblioteca, id_conjunto)
     if not elemento["detalles"].get("splits"):
         raise ValueError(f"El conjunto {id_conjunto} no tiene splits")
-    carpeta = biblioteca.ruta(id_conjunto)
-    npz = carpeta / ARCHIVO_DEMOSTRACIONES
-    retornos = retornos_por_partida(npz)
-    splits = cargar_splits(carpeta / ARCHIVO_SPLITS, huella_archivo(npz), list(retornos))
-    return [retornos[i] for i in splits.train]
+    de_train = [p for p in partidas_de(biblioteca, id_conjunto) if p["split"] == "train"]
+    return [p["retorno"] for p in sorted(de_train, key=lambda p: p["orden_train"])]
 
