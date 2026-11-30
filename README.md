@@ -442,6 +442,8 @@ común a cualquier trabajo.
 | `POST /api/trabajos/{id}/pausar`, `/reanudar`, `/cancelar` | Controlar cualquier trabajo |
 | WebSocket `/api/trabajos/{id}` | Seguir cualquier trabajo en directo |
 | `GET /api/biblioteca/modelos`, `/demostraciones`, `/{id}` | Modelos y demostraciones de la biblioteca (`?entorno=`, `?tipo=`) |
+| `GET /api/biblioteca/{id}/partidas` | Partidas de unas demostraciones, en orden de `id_episodio`: pasos, retorno y, en un conjunto con splits, si son de train o de validación y su posición en train (BC y GAIL con N partidas usan las N primeras) |
+| `POST /api/biblioteca/subconjuntos` | Crear un subconjunto con partidas enteras de un conjunto válido (no de otro subconjunto); con las mismas partidas que otro, se crea uno nuevo |
 
 | WebSocket | Mensaje |
 |---|---|
@@ -567,7 +569,10 @@ a cada origen, que se guarda en la biblioteca y se reutiliza si se vuelven a ped
 mismos datos (`src/data/seleccion.py`). Cada partida se reconoce por su NPZ y su partida
 originales, también si llega a través de un combinado, así que nunca cuenta dos veces ni
 acaba a la vez en train y en validación. Un conjunto cuyo `splits.json` no es de su NPZ
-sale como no válido. Para
+sale como no válido. Las partidas de unas demostraciones se leen sin cargarlas (solo el
+manifiesto y las recompensas del NPZ, `partidas_de`), y ni sus errores ni el motivo de un
+elemento no válido llevan la ruta de la biblioteca en el servidor (sale `<biblioteca>`).
+Para
 llenarla con los expertos y las demostraciones congelados y los BC y GAIL de la entrega,
 con una sesión de W&B (`wandb login`):
 
