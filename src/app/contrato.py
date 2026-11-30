@@ -557,6 +557,53 @@ class ElementoBibliotecaApi(BaseModel):
                                                  "de unas demostraciones…).")
 
 
+# id_episodio de una partida: entero en el rango de int64 (ID_EPISODIO_MINIMO y _MAXIMO de
+# src/data/tipos.py, que no se importa aquí porque carga NumPy).
+IdEpisodio = Annotated[int, Field(strict=True, ge=-(2**63), le=2**63 - 1)]
+
+
+class PartidaBibliotecaApi(BaseModel):
+    """Una partida de unas demostraciones: GET /api/biblioteca/{id}/partidas da la lista,
+    en orden de id_episodio.
+
+    ``split`` y ``orden_train`` dicen dónde va al entrenar con ese conjunto: con N
+    partidas, BC y GAIL usan las de ``orden_train`` 0 a N − 1. En un conjunto sin splits
+    y en un subconjunto son null (un subconjunto se reparte al entrenar).
+    """
+
+    id_episodio: IdEpisodio
+    pasos: Positivo
+    retorno: float
+    split: Literal["train", "validacion"] | None
+    orden_train: Natural | None = Field(description="Posición en train, desde 0.")
+
+    @model_validator(mode="after")
+    def _orden_solo_en_train(self) -> PartidaBibliotecaApi:
+        """orden_train si y solo si la partida es de train."""
+        if (self.split == "train") != (self.orden_train is not None):
+            raise ValueError("orden_train va solo, y siempre, en las partidas de train")
+        return self
+
+
+class SubconjuntoCrear(_Estricto):
+    """Cuerpo de POST /api/biblioteca/subconjuntos: unas partidas enteras de un conjunto.
+
+    El conjunto tiene que ser válido y no otro subconjunto, y las partidas, suyas; eso lo
+    comprueba la ruta. Con las mismas partidas que otro subconjunto se crea uno nuevo.
+    """
+
+    conjunto: IdBiblioteca
+    partidas: list[IdEpisodio] = Field(min_length=1, description="id_episodio, sin repetir.")
+    nombre: NombreUsuario
+
+    @model_validator(mode="after")
+    def _sin_repetir(self) -> SubconjuntoCrear:
+        """Cada partida una vez."""
+        if len(set(self.partidas)) != len(self.partidas):
+            raise ValueError("Hay partidas repetidas")
+        return self
+
+
 class DemostracionApi(BaseModel):
     """Un conjunto de demostraciones, como lo usa el formulario de entrenar."""
 
