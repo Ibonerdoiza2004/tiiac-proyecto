@@ -33,6 +33,7 @@ from src.app.contrato import (ArgumentosEntrenamientoApi, ConfiguracionJuegoApi,
                               MetodoEntrenamiento, ReanudarEntrenamiento, ResultadoGuardadoApi,
                               SesionCrear, SesionGuardar, TrabajoApi)
 from src.app.estado_wandb import EstadoWandb
+from src.app.rutas_biblioteca import sin_ruta_biblioteca
 from src.app.trabajos import ESTADOS_FINALES, GestorTrabajos, OperacionNoValida
 from src.data.biblioteca import (CARPETA_EN_CURSO, INTENTOS_ID, Biblioteca, es_id,
                                  nombre_por_defecto, nuevo_id)
@@ -129,7 +130,8 @@ def cantidad_efectiva(datos: list[str], cantidad: int | None, biblioteca: Biblio
     try:
         train = partidas_train(biblioteca, datos, cfg)
     except ValueError as error:
-        raise HTTPException(status_code=422, detail=f"datos: {error}") from error
+        raise HTTPException(status_code=422, detail="datos: " + sin_ruta_biblioteca(
+            str(error), biblioteca)) from error
     if cantidad is not None and cantidad > train:
         raise HTTPException(status_code=422, detail=(
             f"cantidad: los datos elegidos tienen {train} partidas de train, no se pueden "
@@ -210,7 +212,9 @@ def comprobar_referencia(biblioteca: Biblioteca, id_elemento: str,
     if elemento["entorno"] != entorno.value:
         raise ValueError(f"{id_elemento} es de {elemento['entorno']}, no de {entorno.value}")
     if not elemento["valido"]:
-        raise ValueError(f"{id_elemento} no es válido: {elemento['motivo']}")
+        # Sin la ruta de la biblioteca: el motivo puede llevarla (un splits.json dañado).
+        raise ValueError(f"{id_elemento} no es válido: "
+                         f"{sin_ruta_biblioteca(elemento['motivo'], biblioteca)}")
 
 
 def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],

@@ -295,9 +295,12 @@ flowchart TD
 - Tests de componentes y de punta a punta.
 
 **14. `biblioteca-api`**: backend de la Biblioteca.
-- Listado de modelos y demostraciones con sus metadatos.
-- Rutas para crear subconjuntos (sobre lo hecho en `datos-dashboard`).
-- Precarga de congelados y de los BC y GAIL de los grupos de entrega.
+- Listado de modelos y demostraciones con sus metadatos (hecho en `api-base`).
+- Rutas para ver las partidas de unas demostraciones (retorno y reparto en train y
+  validación, para elegir cuántas usar) y crear subconjuntos (sobre lo hecho en
+  `datos-dashboard`).
+- Precarga de congelados y de los BC y GAIL de los grupos de entrega (el script, en
+  `api-base`; al arrancar el contenedor, en `docker`).
 
 **15. `biblioteca-web`**: interfaz de la Biblioteca.
 - Listados de modelos y demostraciones, y detalle de cada uno.
