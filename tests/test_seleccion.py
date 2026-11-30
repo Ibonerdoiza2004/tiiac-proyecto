@@ -993,3 +993,32 @@ def test_partidas_de_lo_que_no_son_demostraciones_validas(biblioteca):
     for id_elemento in (roto, huerfano):
         with pytest.raises(ValueError, match="no son válidas"):
             partidas_de(biblioteca, id_elemento)
+
+
+def _visto_valido(biblioteca: Biblioteca, id_elemento: str, monkeypatch) -> None:
+    """El índice da el elemento como lo vio al principio (válido), pase lo que pase después."""
+    visto = biblioteca.obtener(id_elemento)
+    assert visto["valido"]
+    monkeypatch.setattr(Biblioteca, "obtener", lambda self, i: visto)
+
+
+def test_partidas_de_un_subconjunto_cuyo_conjunto_se_borra_a_la_vez(biblioteca, monkeypatch):
+    """Regresión (auditoría): daba KeyError con el id del conjunto, que la ruta convertía en
+    404 «No existe el elemento» del subconjunto, que sí existe."""
+    conjunto = _anadir_cartpole(biblioteca, DESORDENADAS, splits=True)
+    sub = crear_subconjunto(biblioteca, conjunto, [0, 2], "s")["id"]
+    _visto_valido(biblioteca, sub, monkeypatch)
+    shutil.rmtree(biblioteca.ruta(conjunto))
+    with pytest.raises(ValueError, match=f"no se pudieron leer: falta '{conjunto}'"):
+        partidas_de(biblioteca, sub)
+
+
+def test_partidas_de_un_subconjunto_cuyo_conjunto_cambia_a_la_vez(biblioteca, monkeypatch):
+    conjunto = _anadir_cartpole(biblioteca, DESORDENADAS, splits=True)
+    sub = crear_subconjunto(biblioteca, conjunto, [0, 9], "s")["id"]
+    _visto_valido(biblioteca, sub, monkeypatch)
+    # El conjunto pasa a tener otras partidas (sin la 9).
+    otro = biblioteca.ruta(_anadir_cartpole(biblioteca, {0: 3, 2: 5}))
+    shutil.copy(otro / "demostraciones.npz", biblioteca.ruta(conjunto) / "demostraciones.npz")
+    with pytest.raises(ValueError, match=r"ya no tiene las partidas \[9\]"):
+        partidas_de(biblioteca, sub)

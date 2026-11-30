@@ -306,6 +306,21 @@ def test_entrenar_con_datos_no_validos_no_da_la_ruta(app):
     _sin_ruta(respuesta, raiz)
 
 
+def test_partidas_de_un_subconjunto_cuyo_conjunto_se_borra_a_la_vez(app, monkeypatch):
+    """Regresión (auditoría): daba 404 «No existe el elemento» del subconjunto."""
+    cliente, _, raiz = app
+    conjunto = _conjunto(raiz, 6)
+    sub = cliente.post("/api/biblioteca/subconjuntos", json={
+        "conjunto": conjunto, "partidas": [0, 1], "nombre": "S"}).json()["id"]
+    visto = _indice(raiz).obtener(sub)
+    monkeypatch.setattr(Biblioteca, "obtener", lambda self, i: visto)
+    shutil.rmtree(_indice(raiz).ruta(conjunto))
+    respuesta = cliente.get(f"/api/biblioteca/{sub}/partidas")
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"].startswith(f"Las demostraciones {sub} no se pudieron leer")
+    _sin_ruta(respuesta, raiz)
+
+
 def test_crear_subconjuntos_que_no_valen(app):
     cliente, _, raiz = app
     conjunto = _conjunto(raiz, 4)

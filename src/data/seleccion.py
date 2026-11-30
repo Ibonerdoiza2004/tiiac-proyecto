@@ -620,7 +620,8 @@ def partidas_de(biblioteca: Biblioteca, id_elemento: str) -> list[dict[str, Any]
 
     Raises:
         KeyError: Si no existe.
-        ValueError: Si no son demostraciones o no son válidas.
+        ValueError: Si no son demostraciones, no son válidas o ya no se pueden leer (por
+            ejemplo, si su conjunto se borra mientras tanto).
     """
     elemento = biblioteca.obtener(id_elemento)
     if elemento["tipo"] != "demostraciones":
@@ -628,9 +629,19 @@ def partidas_de(biblioteca: Biblioteca, id_elemento: str) -> list[dict[str, Any]
     if not elemento["valido"]:
         raise ValueError(f"Las demostraciones {id_elemento} no son válidas: "
                          f"{elemento['motivo']}")
-    npz, elegidas = _npz_de(biblioteca, elemento)
-    pasos = resumen_demostraciones(npz)["pasos_por_partida"]
-    retornos = retornos_por_partida(npz)
+    try:
+        npz, elegidas = _npz_de(biblioteca, elemento)
+        pasos = resumen_demostraciones(npz)["pasos_por_partida"]
+        retornos = retornos_por_partida(npz)
+        faltan = [] if elegidas is None else [i for i in elegidas if i not in pasos]
+    except KeyError as error:
+        # Era válido al mirarlo, pero su conjunto ya no está (lo han borrado a la vez):
+        # no es que no exista él (KeyError, 404), sino que ya no se puede leer.
+        raise ValueError(f"Las demostraciones {id_elemento} no se pudieron leer: falta "
+                         f"{error.args[0]!r} (¿se ha borrado a la vez?)") from error
+    if faltan:
+        raise ValueError(f"Las demostraciones {id_elemento} no se pudieron leer: su conjunto "
+                         f"ya no tiene las partidas {faltan} (¿ha cambiado a la vez?)")
     split: dict[int, str] = {}
     orden: dict[int, int] = {}
     # Un subconjunto no tiene splits (la biblioteca da splits False en sus detalles).
