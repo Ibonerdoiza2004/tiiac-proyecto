@@ -23,7 +23,7 @@ from src.data.demostraciones import (
     ARCHIVO_DEMOSTRACIONES, ARCHIVO_SPLITS, FUENTES, METADATOS_POR_FUENTE, cargar_demostraciones,
     comprobar_metadatos, config_demostraciones, fuente_demostraciones, resumen_demostraciones,
     generar_dataset, grabar_demostraciones, guardar_demostraciones, huella_partidas,
-    jugar_partida, retorno_partida, validar_demostraciones,
+    jugar_partida, retorno_partida, semillas_grabacion, validar_demostraciones,
 )
 from src.data.entornos import crear_entorno
 from src.data.splits import cargar_splits, crear_splits, huella_archivo
@@ -1405,3 +1405,27 @@ def test_retornos_por_partida_rechaza_recompensas_raras(tmp_path, metadatos, rec
     with pytest.raises(ValueError, match="no son un vector de números finitos"):
         retornos_por_partida(ruta)
 
+
+def test_semillas_grabacion_y_la_semilla_de_cada_partida(tmp_path: Path) -> None:
+    """Las semillas de la grabación de la E1 salen de semillas_grabacion, y la partida i
+    se juega con semilla_partida(serie, i): una sesión del dashboard con la misma semilla
+    y la misma política juega las mismas partidas."""
+    from src.utils.seed import semilla_partida
+
+    cfg = _cfg_demostraciones()
+    resultado = generar_dataset(cfg, _equilibrio, tmp_path / "datos", _metadatos_grabacion())
+    serie, reparto = semillas_grabacion(cfg["demostraciones"]["semilla"])
+    assert resultado["semillas"]["partidas"] == serie
+    assert resultado["semillas"]["splits"] == reparto
+    entorno = crear_entorno(cfg, None)
+    try:
+        grabadas, _ = cargar_demostraciones(resultado["demostraciones"],
+                                            entorno.observation_space, entorno.action_space)
+        for i in (0, 3, 5):
+            otra = jugar_partida(entorno, _equilibrio, semilla_partida(serie, i), i)
+            assert np.array_equal(otra.estados, grabadas[i].estados)
+            assert np.array_equal(otra.acciones, grabadas[i].acciones)
+    finally:
+        entorno.close()
+    with pytest.raises(ValueError, match="entero no negativo"):
+        semillas_grabacion(-1)

@@ -58,6 +58,9 @@ INTENTOS_ID = 5
 # Entrenamientos en curso y sus checkpoints (src/data/en_curso.py), una carpeta
 # por entrenamiento. Es oculta, así que el índice no la lee.
 CARPETA_EN_CURSO = ".en_curso"
+# Partidas de las sesiones de jugar que esperan a guardarse (src/data/sesiones.py), una
+# carpeta por sesión. También oculta.
+CARPETA_SESIONES = ".sesiones"
 
 
 class IdRepetido(FileExistsError):
