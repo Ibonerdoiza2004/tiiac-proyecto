@@ -1,8 +1,9 @@
 """Partidas de una sesión de jugar o de ver al experto que esperan a guardarse.
 
 Al finalizar una sesión, el trabajador escribe todas sus partidas en
-``<biblioteca>/.sesiones/<id del trabajo>/partidas.npz`` (CARPETA_SESIONES en
-src/data/biblioteca.py) y termina: así deja libre su núcleo mientras el usuario las
+``<biblioteca>/.sesiones/<id de la sesión>/partidas.npz`` (CARPETA_SESIONES en
+src/data/biblioteca.py; el id lo elige la ruta que crea la sesión, con la forma de los
+de los trabajos) y termina: así deja libre su núcleo mientras el usuario las
 revisa. Guardar (guardar_sesion) coge las elegidas, enteras, y las añade a la
 biblioteca como un conjunto de demostraciones; después, la carpeta se borra. Lo que no
 se guarda se borra al descartar la sesión o al arrancar la API (limpiar_sesiones).
@@ -37,8 +38,11 @@ if TYPE_CHECKING:
 ARCHIVO_PARTIDAS = "partidas.npz"
 # Cerrojo dentro de la carpeta de la sesión: dos «Guardar» a la vez no guardan dos veces.
 ARCHIVO_GUARDANDO = ".guardando"
-# Los ids de los trabajos del gestor (uuid4 en hexadecimal): solo esos nombran carpetas.
-_ID_TRABAJO = re.compile(r"^[0-9a-f]{32}$")
+# Ids de sesión: uuid4 en hexadecimal, como los de los trabajos del gestor; solo esos
+# nombran carpetas.
+_ID_SESION = re.compile(r"^[0-9a-f]{32}$")
+SIN_PARTIDAS = ("Esta sesión no tiene partidas esperando a guardarse: ya se guardaron o se "
+                "descartaron")
 
 
 class SesionNoDisponible(ValueError):
@@ -46,16 +50,16 @@ class SesionNoDisponible(ValueError):
     llegó a terminar ninguna) o se está guardando a la vez."""
 
 
-def carpeta_sesion(raiz: Path, id_trabajo: str) -> Path:
+def carpeta_sesion(raiz: Path, id_sesion: str) -> Path:
     """Carpeta de las partidas de una sesión dentro de la biblioteca.
 
     Raises:
-        ValueError: Si el id no es el de un trabajo del gestor (así no se sale de la
+        ValueError: Si el id no tiene la forma de un id de sesión (así no se sale de la
             carpeta de sesiones).
     """
-    if not isinstance(id_trabajo, str) or not _ID_TRABAJO.match(id_trabajo):
-        raise ValueError(f"No es el id de una sesión: {id_trabajo!r}")
-    return Path(raiz) / CARPETA_SESIONES / id_trabajo
+    if not isinstance(id_sesion, str) or not _ID_SESION.match(id_sesion):
+        raise ValueError(f"No es el id de una sesión: {id_sesion!r}")
+    return Path(raiz) / CARPETA_SESIONES / id_sesion
 
 
 def metadatos_humanos(gym: str, fecha: str, semillas: Mapping[int, int]) -> dict[str, Any]:
@@ -74,7 +78,7 @@ def metadatos_humanos(gym: str, fecha: str, semillas: Mapping[int, int]) -> dict
                          for i in sorted(semillas)]}
 
 
-def escribir_sesion(raiz: Path, id_trabajo: str, partidas: Sequence[Trayectoria],
+def escribir_sesion(raiz: Path, id_sesion: str, partidas: Sequence[Trayectoria],
                     metadatos: Mapping[str, Any], espacio_observacion: spaces.Space,
                     espacio_accion: spaces.Space) -> Path:
     """Escribe las partidas de una sesión terminada, a la espera de guardarse.
@@ -85,7 +89,7 @@ def escribir_sesion(raiz: Path, id_trabajo: str, partidas: Sequence[Trayectoria]
 
     Args:
         raiz: Carpeta de la biblioteca.
-        id_trabajo: Id del trabajo de la sesión.
+        id_sesion: Id de la carpeta de la sesión.
         partidas: Las partidas terminadas, con id_episodio su índice en la sesión.
         metadatos: Los de metadatos_humanos o los del experto con el apartado ``sesion``.
         espacio_observacion: Espacio de observación del entorno.
@@ -100,7 +104,7 @@ def escribir_sesion(raiz: Path, id_trabajo: str, partidas: Sequence[Trayectoria]
     """
     from src.data.demostraciones import guardar_demostraciones
 
-    carpeta = carpeta_sesion(raiz, id_trabajo)
+    carpeta = carpeta_sesion(raiz, id_sesion)
     escribir_carpeta_nueva(carpeta, lambda temporal: guardar_demostraciones(
         temporal / ARCHIVO_PARTIDAS, partidas, metadatos, espacio_observacion,
         espacio_accion))
@@ -119,7 +123,7 @@ def _solo_estas(metadatos: Mapping[str, Any], ids: set[int]) -> dict[str, Any]:
     return copia
 
 
-def guardar_sesion(raiz: Path, id_trabajo: str, entorno: str, indices: Sequence[int],
+def guardar_sesion(raiz: Path, id_sesion: str, entorno: str, indices: Sequence[int],
                    nombre: str, espacio_observacion: spaces.Space,
                    espacio_accion: spaces.Space) -> dict[str, Any]:
     """Guarda en la biblioteca las partidas elegidas de una sesión y borra las demás.
@@ -131,7 +135,7 @@ def guardar_sesion(raiz: Path, id_trabajo: str, entorno: str, indices: Sequence[
 
     Args:
         raiz: Carpeta de la biblioteca.
-        id_trabajo: Id del trabajo de la sesión.
+        id_sesion: Id de la carpeta de la sesión.
         entorno: Clave del entorno (cartpole, mountaincar…).
         indices: Índices de las partidas elegidas, sin repetir.
         nombre: Nombre del conjunto para el usuario.
@@ -144,20 +148,28 @@ def guardar_sesion(raiz: Path, id_trabajo: str, entorno: str, indices: Sequence[
 
     Raises:
         SesionNoDisponible: Si la sesión no tiene partidas esperando (ya se guardaron o
-            se descartaron) o se está guardando a la vez.
+            se descartaron, también mientras se guardaba) o se está guardando a la vez.
         ValueError: Si algún índice no es de una de sus partidas.
     """
     from src.data.demostraciones import (ARCHIVO_DEMOSTRACIONES, cargar_demostraciones,
                                          fuente_demostraciones, guardar_demostraciones)
 
-    carpeta = carpeta_sesion(raiz, id_trabajo)
-    if not (carpeta / ARCHIVO_PARTIDAS).is_file():
-        raise SesionNoDisponible("Esta sesión no tiene partidas esperando a guardarse: ya se "
-                         "guardaron o se descartaron")
+    carpeta = carpeta_sesion(raiz, id_sesion)
+    archivo = carpeta / ARCHIVO_PARTIDAS
+    if not archivo.is_file():
+        raise SesionNoDisponible(SIN_PARTIDAS)
     try:
         with turno_exclusivo(carpeta / ARCHIVO_GUARDANDO, esperar=False):
-            partidas, metadatos = cargar_demostraciones(carpeta / ARCHIVO_PARTIDAS,
-                                                        espacio_observacion, espacio_accion)
+            if not archivo.is_file():
+                # Otro la guardó o la descartó justo antes, y el cerrojo ha vuelto a crear
+                # la carpeta: se quita.
+                borrar_sesion(raiz, id_sesion)
+                raise SesionNoDisponible(SIN_PARTIDAS)
+            try:
+                partidas, metadatos = cargar_demostraciones(archivo, espacio_observacion,
+                                                            espacio_accion)
+            except FileNotFoundError:  # descartada mientras se leía
+                raise SesionNoDisponible(SIN_PARTIDAS) from None
             por_id = {p.id_episodio: p for p in partidas}
             faltan = sorted(set(indices) - por_id.keys())
             if faltan:
@@ -172,18 +184,18 @@ def guardar_sesion(raiz: Path, id_trabajo: str, entorno: str, indices: Sequence[
                     destino / ARCHIVO_DEMOSTRACIONES, elegidas, elegidos, espacio_observacion,
                     espacio_accion),
                 fuente=fuente_demostraciones(elegidos))
-            borrar_sesion(raiz, id_trabajo)
+            borrar_sesion(raiz, id_sesion)
     except BlockingIOError:
         raise SesionNoDisponible("Esta sesión ya se está guardando") from None
     return {"id": ficha["id"], "nombre": ficha["nombre"], "partidas": len(elegidas),
             "pares": sum(p.numero_pasos for p in elegidas)}
 
 
-def borrar_sesion(raiz: Path, id_trabajo: str) -> None:
+def borrar_sesion(raiz: Path, id_sesion: str) -> None:
     """Borra las partidas de una sesión (nada si no tiene, también si otro las acaba de
     borrar)."""
     try:
-        shutil.rmtree(carpeta_sesion(raiz, id_trabajo))
+        shutil.rmtree(carpeta_sesion(raiz, id_sesion))
     except FileNotFoundError:
         pass
 

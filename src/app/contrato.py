@@ -338,8 +338,9 @@ class ProgresoSesionApi(BaseModel):
     partida: Positivo = Field(description="Número de la partida en curso, desde 1.")
     paso: Natural = Field(description="Pasos jugados en la partida en curso.")
     retorno: float = Field(description="Recompensa acumulada en la partida en curso.")
-    esperando: bool = Field(description="Parada esperando una tecla (CartPole a mano, que "
-                                        "no tiene acción de no hacer nada).")
+    esperando: bool = Field(description="A mano, parada esperando una tecla: al empezar "
+                                        "cada partida y, en CartPole, que no tiene acción "
+                                        "de no hacer nada, mientras no hay ninguna pulsada.")
 
 
 class SesionGuardar(_Estricto):

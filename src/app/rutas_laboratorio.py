@@ -363,13 +363,18 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
     def guardar_partidas(id_trabajo: str, peticion: SesionGuardar) -> dict[str, Any]:
         """Guarda en la biblioteca las partidas elegidas, enteras, y cierra la sesión.
 
-        La sesión tiene que haber terminado (409 si sigue en marcha). 409 también si no
-        tiene partidas esperando (ya se guardaron o se descartaron, o no terminó ninguna)
-        o se está guardando a la vez; 422 si algún índice no es de sus partidas.
+        La sesión tiene que haber terminado (409 si sigue en marcha, o si se canceló o
+        falló: cancelarla la descarta, aunque sus partidas aún no se hayan borrado). 409
+        también si no tiene partidas esperando (ya se guardaron o se descartaron, o no
+        terminó ninguna) o se está guardando a la vez; 422 si algún índice no es de sus
+        partidas.
         """
         trabajo, carpeta = sesion_de(id_trabajo)
         if trabajo["estado"] not in ESTADOS_FINALES:
             raise OperacionNoValida("La sesión sigue en marcha: finalízala antes de guardar")
+        if trabajo["estado"] != "terminado":
+            como = "se canceló" if trabajo["estado"] == "cancelado" else "falló"
+            raise OperacionNoValida(f"La sesión {como}: sus partidas se descartaron")
         from src.data.entornos import espacios_entorno  # noqa: PLC0415 - carga PyTorch
 
         entorno = trabajo["argumentos"]["entorno"]

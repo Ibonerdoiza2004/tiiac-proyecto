@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import uuid
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 from gymnasium import spaces
 from test_seleccion import CARTPOLE_OBS, _partida_cartpole
 
+from src.data import demostraciones, sesiones
 from src.data.biblioteca import CARPETA_SESIONES, Biblioteca
 from src.data.demostraciones import ARCHIVO_DEMOSTRACIONES, cargar_demostraciones
 from src.data.sesiones import (ARCHIVO_GUARDANDO, ARCHIVO_PARTIDAS, SesionNoDisponible,
@@ -157,6 +159,40 @@ def test_dos_guardar_a_la_vez_no_guardan_dos_veces(tmp_path):
     assert Biblioteca(tmp_path, {"cartpole": "CartPole-v1"}).listar() == []
     guardar_sesion(tmp_path, id_trabajo, "cartpole", [0], "X", *ESPACIOS)
     assert len(Biblioteca(tmp_path, {"cartpole": "CartPole-v1"}).listar()) == 1
+
+
+def test_guardar_lo_que_otro_acaba_de_guardar_o_descartar(tmp_path, monkeypatch):
+    """Regresión: si otro la borraba entre la comprobación y el cerrojo, el cerrojo volvía
+    a crear la carpeta y leer las partidas daba FileNotFoundError (500 en la API)."""
+    id_sesion = _humana(tmp_path)
+    real = sesiones.turno_exclusivo
+
+    @contextlib.contextmanager
+    def el_otro_termina_antes(cerrojo, esperar=True):
+        borrar_sesion(tmp_path, id_sesion)
+        with real(cerrojo, esperar=esperar):
+            yield
+
+    monkeypatch.setattr(sesiones, "turno_exclusivo", el_otro_termina_antes)
+    with pytest.raises(SesionNoDisponible, match="no tiene partidas esperando"):
+        guardar_sesion(tmp_path, id_sesion, "cartpole", [0], "X", *ESPACIOS)
+    assert not carpeta_sesion(tmp_path, id_sesion).exists()  # no deja la carpeta suelta
+    assert Biblioteca(tmp_path, {"cartpole": "CartPole-v1"}).listar() == []
+
+
+def test_guardar_mientras_otro_la_descarta(tmp_path, monkeypatch):
+    """Regresión: descartarla mientras se leían sus partidas daba FileNotFoundError."""
+    id_sesion = _humana(tmp_path)
+    cargar = demostraciones.cargar_demostraciones
+
+    def descartada_al_leer(ruta, *args, **kwargs):
+        borrar_sesion(tmp_path, id_sesion)
+        return cargar(ruta, *args, **kwargs)
+
+    monkeypatch.setattr(demostraciones, "cargar_demostraciones", descartada_al_leer)
+    with pytest.raises(SesionNoDisponible, match="no tiene partidas esperando"):
+        guardar_sesion(tmp_path, id_sesion, "cartpole", [0], "X", *ESPACIOS)
+    assert Biblioteca(tmp_path, {"cartpole": "CartPole-v1"}).listar() == []
 
 
 def test_guardar_una_sesion_sin_partidas(tmp_path):

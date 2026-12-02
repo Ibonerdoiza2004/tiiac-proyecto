@@ -433,7 +433,7 @@ común a cualquier trabajo.
 | `GET /api/laboratorio/{entorno}` | Velocidad del entorno, si se juega a mano y partidas por defecto |
 | `GET /api/laboratorio/{entorno}/ajustes/{metodo}` | Hiperparámetros del formulario (experto, bc o gail) con los valores del perfil; textos, nivel y rangos en `configs/dashboard.yaml` (un límite que no existe no aparece) |
 | `POST /api/sesiones` | Jugar a mano o ver al experto; sin hueco libre, 503 (una sesión no espera en la cola). Al terminar, sus partidas esperan en el servidor a que se guarden |
-| `POST /api/sesiones/{id}/guardar` | Guardar partidas enteras de una sesión terminada y cerrarla (409 si sigue en marcha o ya no tiene partidas esperando) |
+| `POST /api/sesiones/{id}/guardar` | Guardar partidas enteras de una sesión terminada y cerrarla (409 si sigue en marcha, si se canceló o falló, o si ya no tiene partidas esperando) |
 | `DELETE /api/sesiones/{id}` | Descartar una sesión: si sigue en marcha, se cancela; si ya terminó, se borran sus partidas. Lo no guardado también se borra al reiniciar la API |
 | `POST /api/entrenamientos` | Entrenar un experto, BC o GAIL, con nombre opcional para la biblioteca, W&B opcional y, en BC y GAIL, cuántas partidas de train usar (`cantidad`; por defecto, todas) |
 | `GET /api/entrenamientos/cortados` | Entrenamientos cortados (servidor apagado, proceso caído o fallo) que se pueden reanudar: argumentos, si tienen checkpoint y cuándo se guardó; con `?entorno=` |
@@ -524,6 +524,25 @@ la vista encendida, las partidas van a velocidad real (las imágenes por segundo
 entorno); apagada, a toda velocidad. `finalizar` corta la partida en curso, y el
 resultado, `{"partidas", "semilla", "incompleta", "modelos": [{"id", "retornos"}]}`, se
 queda solo con las rondas que jugaron todos. No se guarda nada fuera del trabajo.
+
+Las sesiones de «Jugar tú» y «Ver agente» las juega `tarea_jugar`, en el mismo módulo;
+las crea `POST /api/sesiones`, que rechaza la sesión con 503 si no hay hueco y cuyos
+`argumentos` llevan el modo, las partidas, el experto (por defecto, el congelado del
+entorno), la semilla (por defecto, `demostraciones.semilla`), la vista y las imágenes
+por segundo. Las partidas salen de la semilla como en la grabación de la E1, así que el
+experto congelado con la semilla por defecto juega exactamente sus demostraciones. Solo
+CartPole y MountainCar se juegan a mano (`laboratorio.jugar_a_mano`), siempre con la
+vista, a la velocidad del entorno: cada partida espera a que se pulse una tecla
+cualquiera (orden `empezar`, o una tecla de control, que es ya la primera acción) y
+después se juega la tecla pulsada (orden `accion`); sin tecla, CartPole se para y
+MountainCar no acelera (`laboratorio.accion_sin_tecla`). Con la vista llega cada paso su
+imagen y un progreso `{"partida", "paso", "retorno", "esperando"}`; sin ella (solo con el
+experto), un progreso por partida. Cada partida terminada manda el evento
+`partida_terminada` (`{"indice", "pasos", "retorno", "semilla"}`). `finalizar` descarta
+la partida en curso; al acabar, las partidas completas esperan en
+`<biblioteca>/.sesiones/` y el proceso libera su núcleo. Guardar elige partidas enteras
+por índice y crea un conjunto en la biblioteca (humano, o de experto con la semilla de
+cada partida), sin splits: para entrenar se reparten al combinarlo.
 
 Un entrenamiento cortado (se cae el proceso o se cierra la aplicación) se puede reanudar
 desde su último checkpoint. Cada entrenamiento con checkpoints tiene su carpeta en

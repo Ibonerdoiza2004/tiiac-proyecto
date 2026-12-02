@@ -511,3 +511,36 @@ def test_la_api_no_carga_pytorch_con_las_sesiones() -> None:
     salida = subprocess.run([sys.executable, "-c", codigo], cwd=CONFIGS.parent,
                             capture_output=True, text=True, check=True).stdout.strip()
     assert salida == "[]"
+
+
+def test_una_sesion_cancelada_no_se_guarda(cliente_y_gestor, raiz, encolados,
+                                           monkeypatch) -> None:
+    """Regresión: entre cancelarla y que al_cancelar borre sus partidas, guardar las
+    guardaba (cancelar la descarta)."""
+    cliente, gestor = cliente_y_gestor
+    monkeypatch.setattr(rutas_laboratorio, "borrar_sesion", lambda r, s: None)  # aún no
+    id_trabajo = cliente.post("/api/sesiones",
+                              json={"entorno": "cartpole", "modo": "manual"}).json()["id"]
+    _esperar_hasta(lambda: gestor.obtener(id_trabajo)["estado"] == "en_marcha")
+    _con_partidas(raiz, encolados[0]["argumentos"])
+    assert cliente.post(f"/api/trabajos/{id_trabajo}/cancelar").status_code == 200
+    assert gestor.esperar(id_trabajo, 30)["estado"] == "cancelado"
+    respuesta = cliente.post(f"/api/sesiones/{id_trabajo}/guardar",
+                             json={"nombre": "X", "partidas": [0]})
+    assert respuesta.status_code == 409
+    assert respuesta.json()["detail"] == "La sesión se canceló: sus partidas se descartaron"
+    assert cliente.get("/api/biblioteca/demostraciones?entorno=cartpole").json() == []
+
+
+def test_una_sesion_fallida_no_se_guarda(cliente_y_gestor, raiz, encolados,
+                                         monkeypatch) -> None:
+    cliente, gestor = cliente_y_gestor
+    monkeypatch.setattr(rutas_laboratorio, "TAREA_JUGAR", "tareas_app:fallar")
+    id_trabajo = cliente.post("/api/sesiones",
+                              json={"entorno": "cartpole", "modo": "manual"}).json()["id"]
+    assert gestor.esperar(id_trabajo, 30)["estado"] == "fallido"
+    _con_partidas(raiz, encolados[0]["argumentos"])  # aunque hubiera dejado partidas
+    respuesta = cliente.post(f"/api/sesiones/{id_trabajo}/guardar",
+                             json={"nombre": "X", "partidas": [0]})
+    assert respuesta.status_code == 409
+    assert respuesta.json()["detail"] == "La sesión falló: sus partidas se descartaron"
