@@ -350,10 +350,12 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                       "sesion": carpeta,
                       "accion_sin_tecla": (laboratorio["accion_sin_tecla"].get(entorno.value)
                                            if a_mano else None)}
-        # Cancelarla (también al cerrar su WebSocket sin finalizar) la descarta.
+        # Cancelarla (también al cerrar su WebSocket sin finalizar) la descarta. Manda un
+        # progreso por paso: se guarda solo el último (las partidas, en sus eventos).
         trabajo = gestor.crear("sesion", TAREA_JUGAR, argumentos, interactivo=True,
                                publicos=publicos,
-                               al_cancelar=lambda: borrar_sesion(biblioteca.raiz, carpeta))
+                               al_cancelar=lambda: borrar_sesion(biblioteca.raiz, carpeta),
+                               solo_ultimo_progreso=True)
         with turno_sesiones:
             carpetas_sesion[trabajo["id"]] = carpeta
         return trabajo

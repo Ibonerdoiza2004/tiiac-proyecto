@@ -448,7 +448,7 @@ común a cualquier trabajo.
 
 | WebSocket | Mensaje |
 |---|---|
-| Al conectar | `{"tipo": "estado", "trabajo"}`, `{"tipo": "historial", "progreso": [...], "eventos": [...]}` con todo lo anterior y la última imagen |
+| Al conectar | `{"tipo": "estado", "trabajo"}`, `{"tipo": "historial", "progreso": [...], "eventos": [...]}` con todo lo anterior (en una sesión de jugar, que manda un progreso por paso, solo el último progreso; sus partidas van en los eventos) y la última imagen |
 | En directo | `{"tipo": "progreso", "medidas"}`, imágenes JPEG en binario (si el navegador va lento, solo la última), `{"tipo": "estado", "trabajo"}` y los eventos propios de cada funcionalidad, como `{"tipo": "partida_terminada", "partida"}` |
 | Al terminar | El último estado, con el resultado, y cierre normal (1000); 4404 si el trabajo no existe |
 | Del navegador | Texto JSON: `pausar`, `reanudar` y `cancelar` en cualquier trabajo; `accion`, `empezar` y `finalizar` en una sesión; `vista` y `finalizar` en un entrenamiento o una comparación (`finalizar` en pausa reanuda para poder terminar). Lo que no vale, también un mensaje binario, recibe `{"tipo": "error", "mensaje"}` |

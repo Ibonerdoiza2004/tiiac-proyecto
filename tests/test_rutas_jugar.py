@@ -161,12 +161,13 @@ def encolados(cliente_y_gestor, monkeypatch) -> list[dict]:
     original = gestor.crear
 
     def espia(tipo, tarea, argumentos=None, interactivo=False, publicos=None,
-              al_cancelar=None):
+              al_cancelar=None, solo_ultimo_progreso=False):
         llamadas.append({"tipo": tipo, "tarea": tarea, "argumentos": argumentos,
                          "interactivo": interactivo, "publicos": publicos,
-                         "al_cancelar": al_cancelar})
+                         "al_cancelar": al_cancelar,
+                         "solo_ultimo_progreso": solo_ultimo_progreso})
         return original(tipo, tarea, argumentos, interactivo=interactivo, publicos=publicos,
-                        al_cancelar=al_cancelar)
+                        al_cancelar=al_cancelar, solo_ultimo_progreso=solo_ultimo_progreso)
 
     monkeypatch.setattr(gestor, "crear", espia)
     return llamadas
@@ -211,8 +212,9 @@ def test_a_mano_lo_que_recibe_el_trabajador_y_lo_que_ve_el_navegador(
     # Es lo que pide el trabajador y su carpeta está en .sesiones de la biblioteca.
     assert comprobar_argumentos_sesion(argumentos) == argumentos
     assert carpeta_sesion(raiz, argumentos["sesion"]).parent == raiz / CARPETA_SESIONES
-    assert (llamada["tipo"], llamada["tarea"], llamada["interactivo"]) == (
-        "sesion", "tareas_app:contar_hasta_orden", True)
+    assert (llamada["tipo"], llamada["tarea"], llamada["interactivo"],
+            llamada["solo_ultimo_progreso"]) == (
+        "sesion", "tareas_app:contar_hasta_orden", True, True)
     publicos = {"entorno": entorno, "modo": "manual", "partidas": None, "experto": None,
                 "semilla": cfg["demostraciones"]["semilla"], "vista": True,
                 "fps": rutas_laboratorio.fps_entorno(cfg["entorno"]["id"])}
@@ -231,6 +233,7 @@ def test_con_el_experto_por_defecto_el_congelado_y_las_partidas_del_perfil(
             argumentos["vista"], argumentos["accion_sin_tecla"]) == (
         congelado, PARTIDAS_PERFIL, 4, False, None)
     assert comprobar_argumentos_sesion(argumentos) == argumentos
+    assert encolados[0]["solo_ultimo_progreso"] is True
     assert respuesta.json()["argumentos"] == {
         "entorno": "cartpole", "modo": "experto", "partidas": PARTIDAS_PERFIL,
         "experto": congelado, "semilla": 4, "vista": False, "fps": 50}
@@ -544,3 +547,21 @@ def test_una_sesion_fallida_no_se_guarda(cliente_y_gestor, raiz, encolados,
                              json={"nombre": "X", "partidas": [0]})
     assert respuesta.status_code == 409
     assert respuesta.json()["detail"] == "La sesión falló: sus partidas se descartaron"
+
+
+def test_al_reconectarse_a_una_sesion_llega_solo_el_ultimo_progreso(cliente_y_gestor) -> None:
+    """Una sesión manda un progreso por paso: guardarlos todos crecía sin límite (unos
+    21 MB por 30 minutos a mano) y se reenviaban enteros al reconectarse."""
+    cliente, gestor = cliente_y_gestor
+    id_trabajo = cliente.post("/api/sesiones",
+                              json={"entorno": "cartpole", "modo": "manual"}).json()["id"]
+    _esperar_hasta(lambda: gestor.obtener(id_trabajo)["progresos"] >= 5)
+    with cliente.websocket_connect(f"/api/trabajos/{id_trabajo}") as ws:
+        assert ws.receive_json()["tipo"] == "estado"
+        historial = ws.receive_json()
+        assert historial["tipo"] == "historial" and len(historial["progreso"]) == 1
+        ws.send_json({"tipo": "finalizar"})
+        while ws.receive_json()["tipo"] != "estado":
+            pass
+    final = gestor.esperar(id_trabajo, 30)
+    assert final["progresos"] > 1 and len(gestor.historial(id_trabajo)) == 1

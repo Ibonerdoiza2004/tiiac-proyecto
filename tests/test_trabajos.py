@@ -1014,3 +1014,61 @@ def test_un_evento_que_no_vale_hace_fallar_la_tarea(crear_gestor, tipo, datos, e
                                         {"tipo": tipo, "datos": datos})["id"], LIMITE)
     assert final["estado"] == "fallido"
     assert error in final["error"]
+
+
+# --- Solo el último progreso (sesiones de jugar) ------------------------------------------
+
+def test_solo_ultimo_progreso_guarda_el_ultimo_y_cuenta_todos(crear_gestor) -> None:
+    gestor = crear_gestor()
+    eventos = []
+    gestor.observar(lambda id_, evento: eventos.append(evento))
+    trabajo = gestor.crear("sesion", "tareas_app:sumar", {"numeros": [1, 2, 3]},
+                           solo_ultimo_progreso=True)
+    final = gestor.esperar(trabajo["id"], LIMITE)
+    assert gestor.historial(trabajo["id"]) == [{"paso": 2, "valor": 3}]
+    assert final["progresos"] == 3  # cuenta todos, aunque guarde uno
+    foto, dejar = gestor.suscribir(trabajo["id"], lambda evento: None)
+    dejar()
+    assert foto["historial"] == [{"paso": 2, "valor": 3}]
+    # En directo llegan todos.
+    esperar_hasta(lambda: any(e["tipo"] == "estado" and e["trabajo"]["estado"] == "terminado"
+                              for e in eventos))
+    assert [e["medidas"] for e in eventos if e["tipo"] == "progreso"] == [
+        {"paso": 0, "valor": 1}, {"paso": 1, "valor": 2}, {"paso": 2, "valor": 3}]
+
+
+def test_solo_ultimo_progreso_a_mitad(crear_gestor) -> None:
+    """Mientras manda progreso sin parar, la foto trae siempre uno solo, el último."""
+    gestor = crear_gestor()
+    trabajo = gestor.crear("sesion", "tareas_app:contar_hasta_orden",
+                           solo_ultimo_progreso=True)["id"]
+    esperar_hasta(lambda: gestor.obtener(trabajo)["progresos"] >= 5)
+    recibidos = []
+    foto, dejar = gestor.suscribir(trabajo, recibidos.append)
+    assert len(foto["historial"]) == 1
+    assert foto["historial"][0]["paso"] == foto["trabajo"]["progresos"] - 1
+    esperar_hasta(lambda: sum(e["tipo"] == "progreso" for e in recibidos) >= 3)
+    gestor.enviar_orden(trabajo, {"tipo": "finalizar"})
+    final = gestor.esperar(trabajo, LIMITE)
+    dejar()
+    assert gestor.historial(trabajo) == [{"paso": final["progresos"] - 1}]
+    # Lo que llega tras la foto sigue justo detrás de su progreso, sin huecos.
+    pasos = [e["medidas"]["paso"] for e in recibidos if e["tipo"] == "progreso"]
+    assert pasos == list(range(foto["historial"][0]["paso"] + 1,
+                               foto["historial"][0]["paso"] + 1 + len(pasos)))
+
+
+def test_por_defecto_guarda_todo_el_progreso(crear_gestor) -> None:
+    gestor = crear_gestor()
+    trabajo = gestor.crear("entrenamiento", "tareas_app:sumar", {"numeros": [1, 2, 3]})
+    assert gestor.esperar(trabajo["id"], LIMITE)["progresos"] == 3
+    assert len(gestor.historial(trabajo["id"])) == 3
+
+
+@pytest.mark.parametrize("valor", [None, 1, "true"])
+def test_solo_ultimo_progreso_no_valido(crear_gestor, valor) -> None:
+    gestor = crear_gestor()
+    with pytest.raises(ValueError, match="solo_ultimo_progreso"):
+        gestor.crear("sesion", "tareas_app:sumar", {"numeros": [1]},
+                     solo_ultimo_progreso=valor)
+    assert gestor.listar() == []
