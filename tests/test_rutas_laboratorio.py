@@ -91,6 +91,7 @@ def cliente(cliente_y_gestor) -> TestClient:
     ("sesion", {"tipo": "accion", "accion": 2}),
     ("sesion", {"tipo": "accion", "accion": None}),
     ("sesion", {"tipo": "finalizar"}),
+    ("sesion", {"tipo": "empezar"}),
     ("entrenamiento", {"tipo": "vista", "activa": True}),
     ("entrenamiento", {"tipo": "vista", "activa": False}),
     ("entrenamiento", {"tipo": "finalizar"}),
@@ -116,6 +117,9 @@ def test_ordenes_validas(tipo_trabajo, orden) -> None:
     ("entrenamiento", {"tipo": "vista", "activa": "true"}, "activa"),
     ("entrenamiento", {"tipo": "vista", "activa": 1}, "activa"),
     ("entrenamiento", {"tipo": "finalizar", "ya": True}, "ya"),
+    ("sesion", {"tipo": "empezar", "tecla": "x"}, "tecla"),
+    ("entrenamiento", {"tipo": "empezar"}, "no válida para un trabajo de tipo entrenamiento"),
+    ("comparacion", {"tipo": "empezar"}, "no válida para un trabajo de tipo comparacion"),
     ("sesion", [1], "no válida"),
 ])
 def test_ordenes_que_no_valen(tipo_trabajo, orden, mensaje) -> None:
@@ -1256,6 +1260,7 @@ def test_jugar_a_mano_puede_ir_vacio(tmp_path) -> None:
     ruta = base.parent / "dashboard.yaml"
     datos = yaml.safe_load(ruta.read_text(encoding="utf-8"))
     datos["laboratorio"]["jugar_a_mano"] = []
+    datos["laboratorio"]["accion_sin_tecla"] = {}  # solo de entornos que se juegan a mano
     ruta.write_text(yaml.safe_dump(datos, allow_unicode=True), encoding="utf-8")
     assert cargar_dashboard(ruta)["laboratorio"]["jugar_a_mano"] == []
 

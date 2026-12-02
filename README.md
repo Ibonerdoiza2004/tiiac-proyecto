@@ -450,7 +450,7 @@ común a cualquier trabajo.
 | Al conectar | `{"tipo": "estado", "trabajo"}`, `{"tipo": "historial", "progreso": [...], "eventos": [...]}` con todo lo anterior y la última imagen |
 | En directo | `{"tipo": "progreso", "medidas"}`, imágenes JPEG en binario (si el navegador va lento, solo la última), `{"tipo": "estado", "trabajo"}` y los eventos propios de cada funcionalidad, como `{"tipo": "partida_terminada", "partida"}` |
 | Al terminar | El último estado, con el resultado, y cierre normal (1000); 4404 si el trabajo no existe |
-| Del navegador | Texto JSON: `pausar`, `reanudar` y `cancelar` en cualquier trabajo; `accion` y `finalizar` en una sesión; `vista` y `finalizar` en un entrenamiento o una comparación (`finalizar` en pausa reanuda para poder terminar). Lo que no vale, también un mensaje binario, recibe `{"tipo": "error", "mensaje"}` |
+| Del navegador | Texto JSON: `pausar`, `reanudar` y `cancelar` en cualquier trabajo; `accion`, `empezar` y `finalizar` en una sesión; `vista` y `finalizar` en un entrenamiento o una comparación (`finalizar` en pausa reanuda para poder terminar). Lo que no vale, también un mensaje binario, recibe `{"tipo": "error", "mensaje"}` |
 
 Cerrar la conexión no para un entrenamiento, que admite reconectarse sin perder ni repetir
 progreso; una sesión de jugar, en cambio, se descarta al cerrarse la última pestaña que

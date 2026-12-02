@@ -193,6 +193,14 @@ class OrdenAccion(_Estricto):
     accion: Natural | None
 
 
+class OrdenEmpezar(_Estricto):
+    """Sesión manual: empieza la partida que espera (cualquier tecla). Cada partida
+    espera esta orden o una ``accion`` con una tecla de control, que además es su
+    primera acción; a mitad de partida no hace nada."""
+
+    tipo: Literal["empezar"]
+
+
 class OrdenVista(_Estricto):
     """Entrenamiento: enciende o apaga el dibujo de las partidas."""
 
@@ -212,7 +220,7 @@ class OrdenFinalizar(_Estricto):
 CONTROLES = ("pausar", "reanudar", "cancelar")
 # Órdenes que acepta cada tipo de trabajo; se pasan al trabajo tal cual.
 ORDENES_POR_TIPO: dict[str, tuple[type[BaseModel], ...]] = {
-    "sesion": (OrdenAccion, OrdenFinalizar),
+    "sesion": (OrdenAccion, OrdenEmpezar, OrdenFinalizar),
     "entrenamiento": (OrdenVista, OrdenFinalizar),
     "comparacion": (OrdenVista, OrdenFinalizar),
 }

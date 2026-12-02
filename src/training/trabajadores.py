@@ -66,6 +66,29 @@ la partida i antes de la i + 1. Un progreso por partida de cada modelo,
 ``partida`` desde 0. La vista dibuja las partidas a velocidad real (los fps del entorno)
 mientras está encendida. ``finalizar`` corta la partida en curso y el resultado se queda
 solo con las rondas que jugaron todos los modelos. No se guarda nada fuera del trabajo.
+
+Sesión de jugar o de ver al experto (tarea_jugar; la prepara la ruta POST /api/sesiones):
+argumentos ``ruta_config``, ``biblioteca``, ``calidad_jpeg``, ``entorno``, ``modo``
+(``manual`` o ``experto``), ``partidas`` (con el experto; None a mano, que se juega hasta
+finalizar), ``experto`` (id de un experto de la biblioteca; None a mano), ``semilla``
+(demostraciones.semilla o la pedida), ``vista`` (a mano, siempre), ``sesion`` (id de su
+carpeta en ``.sesiones``, carpeta_sesion) y ``accion_sin_tecla`` (a mano, la de
+``laboratorio.accion_sin_tecla`` de configs/dashboard.yaml, o None para esperar una
+tecla; con el experto, None). Las partidas salen de la semilla como la grabación de la
+E1 (semillas_grabacion y semilla_partida): con la misma semilla y el experto congelado
+se juegan las mismas partidas que sus demostraciones. Con la vista, cada paso (y el
+estado inicial) manda su imagen, a los fps del entorno, y después un progreso
+``{"partida", "paso", "retorno", "esperando"}`` (ProgresoSesionApi, ``partida`` desde
+1); sin ella, el experto juega a toda velocidad y manda un progreso al acabar cada
+partida. A mano, cada partida empieza esperando (lo avisa con ``esperando``) hasta la
+orden ``{"tipo": "empezar"}`` (cualquier tecla) o una tecla de control; después, la orden
+``{"tipo": "accion", "accion": n | None}`` es la tecla que se mantiene pulsada, y sin
+tecla se juega ``accion_sin_tecla`` o la partida se para y lo vuelve a avisar. Cada partida terminada manda el evento ``partida_terminada`` con
+``{"indice", "pasos", "retorno", "semilla"}`` (``indice`` desde 0). ``finalizar``
+descarta la partida en curso; con el experto, la sesión acaba también al jugar todas.
+Al acabar, las partidas completas se escriben en la carpeta de la sesión
+(escribir_sesion: humanas, o con los metadatos del experto y un apartado ``sesion``)
+y esperan a que el usuario las guarde; el proceso termina y deja libre su núcleo.
 """
 
 from __future__ import annotations
@@ -76,6 +99,7 @@ import re
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -85,10 +109,11 @@ import torch
 from stable_baselines3.common.callbacks import BaseCallback
 
 from src.data.biblioteca import Biblioteca, agregar_nuevo
-from src.data.demostraciones import jugar_partida, retorno_partida
+from src.data.demostraciones import jugar_partida, retorno_partida, semillas_grabacion
 from src.data.en_curso import borrar_en_curso, en_uso
 from src.data.entornos import crear_entorno
 from src.data.seleccion import preparar_datos
+from src.data.sesiones import carpeta_sesion, escribir_sesion, metadatos_humanos
 from src.data.splits import SplitsDemostraciones, huella_archivo, validar_splits
 from src.data.tipos import Trayectoria
 from src.training.barrido import cargar_datos
@@ -97,14 +122,16 @@ from src.training.checkpoints import (comprobar_misma_config, escribir_checkpoin
                                       preparar_en_curso)
 from src.training.evaluacion import config_evaluacion, predecir_accion
 from src.training.gail import cargar_gail, entrenar_gail, guardar_gail
-from src.training.trpo import cargar_experto, entrenar_experto, guardar_experto
+from src.training.trpo import (cargar_experto, cargar_politica_experto, entrenar_experto,
+                               guardar_experto)
 from src.training.vista import CallbackVista, EntornoVista
 from src.utils.configuracion import TipoEntorno, huella_configuracion, resolver_configuracion
 from src.utils.procedencia import a_json
+from src.utils.reglas_config import comprobar_calidad
 from src.utils.tracking import (abrir_run, nombre_artefacto, registrar, registrar_resumen,
                                 subir_artefacto, terminar_run)
-from src.utils.seed import semillas_independientes
-from src.utils.validacion import es_entero_positivo, es_real_finito, es_semilla
+from src.utils.seed import semilla_partida, semillas_independientes
+from src.utils.validacion import es_entero, es_entero_positivo, es_real_finito, es_semilla
 
 # Claves que tiene que traer argumentos en un entrenamiento de cada método.
 ARGUMENTOS_ENTRENAMIENTO = frozenset({"ruta_config", "biblioteca", "calidad_jpeg", "entorno",
@@ -123,6 +150,12 @@ ARGUMENTOS_COMPARACION = frozenset({"ruta_config", "biblioteca", "calidad_jpeg",
 ALEATORIO = "aleatorio"
 # Tipos de la biblioteca que se pueden comparar.
 TIPOS_COMPARABLES = ("experto", "bc", "gail")
+# Claves de los argumentos de una sesión y segundos entre lecturas de las órdenes mientras
+# una partida a mano espera una tecla.
+ARGUMENTOS_SESION = frozenset({"ruta_config", "biblioteca", "calidad_jpeg", "entorno", "modo",
+                               "partidas", "experto", "semilla", "vista", "sesion",
+                               "accion_sin_tecla"})
+ESPERA_TECLA = 0.01
 
 
 def comprobar_argumentos_entrenamiento(argumentos: object,
@@ -817,16 +850,7 @@ def cargar_agente(biblioteca: Biblioteca, id_modelo: str,
         ValueError: Si el id no existe, no es válido, es de otro entorno o no es un
             experto, BC o GAIL.
     """
-    try:
-        elemento = biblioteca.obtener(id_modelo)
-    except KeyError:
-        raise ValueError(f"El modelo {id_modelo} no está en la biblioteca") from None
-    if elemento["tipo"] not in TIPOS_COMPARABLES:
-        raise ValueError(f"{id_modelo} es {elemento['tipo']}, no un modelo")
-    if elemento["entorno"] != entorno:
-        raise ValueError(f"{id_modelo} es de {elemento['entorno']}, no de {entorno}")
-    if not elemento["valido"]:
-        raise ValueError(f"{id_modelo} no es válido: {elemento['motivo']}")
+    elemento = _modelo(biblioteca, id_modelo, entorno, TIPOS_COMPARABLES, "un modelo")
     carpeta = biblioteca.ruta(id_modelo)
     if elemento["tipo"] == "bc":
         politica, _ = cargar_politica_bc(carpeta / "politica.pt")
@@ -837,6 +861,26 @@ def cargar_agente(biblioteca: Biblioteca, id_modelo: str,
     else:
         modelo, _, metadatos = cargar_gail(carpeta)
     return modelo, metadatos["resumen"]["normalizacion"]
+
+
+def _modelo(biblioteca: Biblioteca, id_modelo: str, entorno: str, tipos: tuple[str, ...],
+            que: str) -> dict[str, Any]:
+    """Elemento válido de la biblioteca, de uno de esos tipos y de ese entorno.
+
+    Raises:
+        ValueError: Si no existe, no es de esos tipos o de ese entorno, o no es válido.
+    """
+    try:
+        elemento = biblioteca.obtener(id_modelo)
+    except KeyError:
+        raise ValueError(f"El modelo {id_modelo} no está en la biblioteca") from None
+    if elemento["tipo"] not in tipos:
+        raise ValueError(f"{id_modelo} es {elemento['tipo']}, no {que}")
+    if elemento["entorno"] != entorno:
+        raise ValueError(f"{id_modelo} es de {elemento['entorno']}, no de {entorno}")
+    if not elemento["valido"]:
+        raise ValueError(f"{id_modelo} no es válido: {elemento['motivo']}")
+    return elemento
 
 
 class _Finalizada(Exception):
@@ -918,6 +962,222 @@ def tarea_comparar(argumentos: dict[str, Any], canal: Any) -> dict[str, Any]:
             "semilla": semilla_base, "incompleta": incompleta,
             "modelos": [{"id": id_modelo, "retornos": valores}
                         for id_modelo, valores in retornos.items()]}
+
+
+def comprobar_argumentos_sesion(argumentos: object) -> dict[str, Any]:
+    """Comprueba los argumentos de una sesión de jugar o de ver al experto.
+
+    Returns:
+        Una copia de los argumentos.
+
+    Raises:
+        ValueError: Si falta o sobra alguna clave, algún valor no tiene su tipo o no
+            encaja con el modo (a mano: sin partidas ni experto y con vista; con el
+            experto: partidas, experto y sin acción sin tecla).
+    """
+    if not isinstance(argumentos, dict) or set(argumentos) != ARGUMENTOS_SESION:
+        claves = sorted(argumentos) if isinstance(argumentos, dict) else argumentos
+        raise ValueError("Los argumentos deben tener exactamente "
+                         f"{sorted(ARGUMENTOS_SESION)}, no {claves}")
+    for clave in ("ruta_config", "biblioteca", "entorno"):
+        if not isinstance(argumentos[clave], str) or not argumentos[clave].strip():
+            raise ValueError(f"{clave} debe ser un texto no vacío")
+    carpeta_sesion(Path(argumentos["biblioteca"]), argumentos["sesion"])
+    comprobar_calidad(argumentos["calidad_jpeg"])
+    if not es_semilla(argumentos["semilla"]):
+        raise ValueError(f"semilla debe ser una semilla válida, no {argumentos['semilla']!r}")
+    if not isinstance(argumentos["vista"], bool):
+        raise ValueError("vista debe ser true o false")
+    sin_tecla = argumentos["accion_sin_tecla"]
+    if argumentos["modo"] == "manual":
+        if argumentos["partidas"] is not None or argumentos["experto"] is not None:
+            raise ValueError("A mano no hay partidas ni experto: se juega hasta finalizar")
+        if not argumentos["vista"]:
+            raise ValueError("Para jugar a mano hay que ver el entorno")
+        if sin_tecla is not None and not (es_entero(sin_tecla) and sin_tecla >= 0):
+            raise ValueError(f"accion_sin_tecla debe ser una acción o None, no {sin_tecla!r}")
+    elif argumentos["modo"] == "experto":
+        if not es_entero_positivo(argumentos["partidas"]):
+            raise ValueError(f"partidas debe ser un entero positivo, no "
+                             f"{argumentos['partidas']!r}")
+        if not isinstance(argumentos["experto"], str) or not argumentos["experto"]:
+            raise ValueError("experto debe ser el id de un experto de la biblioteca")
+        if sin_tecla is not None:
+            raise ValueError("accion_sin_tecla solo vale para jugar a mano")
+    else:
+        raise ValueError(f"modo debe ser manual o experto, no {argumentos['modo']!r}")
+    return dict(argumentos)
+
+
+class _Marcador(gym.Wrapper):
+    """Lleva la cuenta de la partida en curso y manda un progreso por paso (y otro al
+    empezar) si ``cada_paso``. Va por fuera de la vista: el progreso sale después de la
+    imagen del mismo paso."""
+
+    def __init__(self, entorno: gym.Env, canal: Any, cada_paso: bool) -> None:
+        super().__init__(entorno)
+        self.canal, self.cada_paso = canal, cada_paso
+        self.partida, self.paso, self.retorno = 0, 0, 0.0
+
+    def mandar(self, esperando: bool = False) -> None:
+        """Manda el progreso de la partida en curso (ProgresoSesionApi)."""
+        self.canal.progreso({"partida": self.partida, "paso": self.paso,
+                             "retorno": self.retorno, "esperando": esperando})
+
+    def reset(self, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
+        resultado = self.env.reset(**kwargs)
+        self.partida += 1
+        self.paso, self.retorno = 0, 0.0
+        if self.cada_paso:
+            self.mandar()
+        return resultado
+
+    def step(self, accion: Any) -> tuple[Any, Any, bool, bool, dict[str, Any]]:
+        resultado = self.env.step(accion)
+        self.paso += 1
+        self.retorno += float(resultado[1])
+        if self.cada_paso:
+            self.mandar()
+        return resultado
+
+
+class _Teclado:
+    """Política de una partida a mano: la acción de la tecla que el jugador mantiene.
+
+    Cada partida empieza esperando (y lo avisa una vez con ``esperando``) hasta que llega
+    ``empezar`` (cualquier tecla) o una ``accion`` con una tecla de control, que además es
+    su primera acción; una tecla que sigue pulsada desde la partida anterior no la
+    empieza. Después, la orden ``accion`` es la tecla pulsada (None al soltarla); una
+    acción que no es del entorno se ignora. Sin tecla, juega ``sin_tecla`` o, si es None,
+    se para hasta que pulse una (y lo avisa otra vez). ``finalizar`` corta la partida.
+    """
+
+    def __init__(self, canal: Any, marcador: _Marcador, espacio: gym.Space,
+                 sin_tecla: int | None) -> None:
+        self.canal, self.marcador, self.espacio = canal, marcador, espacio
+        self.sin_tecla, self.tecla = sin_tecla, None
+        self.empezada = 0  # número de la última partida que empezó (desde 1)
+
+    def atender_ordenes(self) -> bool:
+        """Aplica las órdenes recibidas; _Finalizada si se pidió finalizar.
+
+        Returns:
+            Si llegó algo que empieza una partida: ``empezar`` o una tecla de control.
+        """
+        empezar = False
+        for orden in self.canal.ordenes():
+            if orden.get("tipo") == "finalizar":
+                raise _Finalizada
+            if orden.get("tipo") == "empezar":
+                empezar = True
+            elif orden.get("tipo") == "accion":
+                accion = orden.get("accion")
+                if accion is None:
+                    self.tecla = None
+                elif es_entero(accion) and self.espacio.contains(int(accion)):
+                    self.tecla, empezar = int(accion), True
+        return empezar
+
+    def _esperar(self, avisado: bool) -> bool:
+        """Una vuelta de espera: avisa con ``esperando`` si aún no se avisó y duerme."""
+        if not avisado:
+            self.marcador.mandar(esperando=True)
+        time.sleep(ESPERA_TECLA)
+        return True
+
+    def __call__(self, observacion: np.ndarray) -> int:
+        avisado = False
+        if self.empezada != self.marcador.partida:
+            while not self.atender_ordenes():
+                avisado = self._esperar(avisado)
+            self.empezada = self.marcador.partida
+        while True:
+            self.atender_ordenes()
+            accion = self.tecla if self.tecla is not None else self.sin_tecla
+            if accion is not None:
+                return accion
+            avisado = self._esperar(avisado)
+
+
+def tarea_jugar(argumentos: dict[str, Any], canal: Any) -> dict[str, Any]:
+    """Sesión de «Jugar tú» o de «Ver agente»: juega partidas y las deja esperando.
+
+    Ver el docstring del módulo.
+
+    Args:
+        argumentos: Ver el docstring del módulo.
+        canal: CanalTrabajo.
+
+    Returns:
+        ResultadoSesion: ``{"partidas": [{"indice", "pasos", "retorno", "semilla"}]}``,
+        solo las partidas completas.
+
+    Raises:
+        ValueError: Si los argumentos, la configuración o el experto no son válidos.
+    """
+    argumentos = comprobar_argumentos_sesion(argumentos)
+    cfg = resolver_configuracion(Path(argumentos["ruta_config"]), argumentos["entorno"])
+    raiz = Path(argumentos["biblioteca"])
+    a_mano = argumentos["modo"] == "manual"
+    fecha = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    serie = semillas_grabacion(int(argumentos["semilla"]))[0]
+    if not a_mano:
+        biblioteca = Biblioteca(raiz, entornos_gym(argumentos["ruta_config"]))
+        _modelo(biblioteca, argumentos["experto"], argumentos["entorno"], ("experto",),
+                "un experto")
+        politica_experto, metadatos = cargar_politica_experto(
+            biblioteca.ruta(argumentos["experto"]), cfg)
+    entorno = crear_entorno(cfg, None, render_mode="rgb_array")
+    try:
+        vista = EntornoVista(entorno, canal.imagen, _fps(entorno, cfg),
+                             argumentos["calidad_jpeg"], activa=argumentos["vista"])
+        marcador = _Marcador(vista, canal, cada_paso=argumentos["vista"])
+        if a_mano:
+            sin_tecla = argumentos["accion_sin_tecla"]
+            if sin_tecla is not None and not entorno.action_space.contains(sin_tecla):
+                raise ValueError(f"accion_sin_tecla {sin_tecla} no es una acción de "
+                                 f"{cfg['entorno']['id']}")
+            politica = _Teclado(canal, marcador, entorno.action_space, sin_tecla)
+        else:
+            def politica(observacion: np.ndarray) -> Any:
+                for orden in canal.ordenes():  # las acciones de teclado no cuentan aquí
+                    if orden.get("tipo") == "finalizar":
+                        raise _Finalizada
+                return politica_experto(observacion)
+    except BaseException:
+        entorno.close()
+        raise
+
+    partidas: list[Trayectoria] = []
+    semillas: dict[int, int] = {}
+    resumen: list[dict[str, Any]] = []
+    try:
+        with torch.no_grad():
+            while a_mano or len(partidas) < argumentos["partidas"]:
+                indice = len(partidas)
+                semilla = semilla_partida(serie, indice)
+                partida = jugar_partida(marcador, politica, semilla, indice)
+                partidas.append(partida)
+                semillas[indice] = semilla
+                resumen.append({"indice": indice, "pasos": partida.numero_pasos,
+                                "retorno": retorno_partida(partida), "semilla": semilla})
+                if not argumentos["vista"]:
+                    marcador.mandar()
+                canal.evento("partida_terminada", {"partida": dict(resumen[-1])})
+    except _Finalizada:
+        pass
+    finally:
+        entorno.close()
+    if partidas:
+        if a_mano:
+            metadatos = metadatos_humanos(cfg["entorno"]["id"], fecha, semillas)
+        else:
+            metadatos = {**metadatos, "sesion": {
+                "fecha": fecha, "experto": argumentos["experto"],
+                "partidas": [{"id_episodio": i, "semilla": s} for i, s in semillas.items()]}}
+        escribir_sesion(raiz, argumentos["sesion"], partidas, metadatos,
+                        entorno.observation_space, entorno.action_space)
+    return {"partidas": resumen}
 
 
 def a_json_profundo(valor: Any) -> Any:
