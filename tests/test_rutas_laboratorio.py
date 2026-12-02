@@ -1,9 +1,11 @@
 """Tests del contrato (src/app/contrato.py) y de las rutas del Laboratorio
 (src/app/rutas_laboratorio.py): configuración del juego, esquema de ajustes y crear
-sesiones (que validan y responden 501 hasta laboratorio-jugar-api) y entrenamientos.
+sesiones y entrenamientos.
 
-Aquí los entrenamientos se encolan con una tarea de juguete (tareas_de_juguete): se
-prueba lo que hace la ruta. Los de verdad, de punta a punta, en test_rutas_entrenar.py.
+Aquí las sesiones y los entrenamientos se encolan con una tarea de juguete
+(tareas_de_juguete): se prueba lo que hace la ruta. Las sesiones, con más detalle, en
+test_rutas_jugar.py; los entrenamientos de verdad, de punta a punta, en
+test_rutas_entrenar.py.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from src.app.ajustes import METODOS, cargar_dashboard, esquema_ajustes
 from src.app.api import crear_app
 from src.app.contrato import ORDENES_POR_TIPO, validar_orden
 from src.app import rutas_laboratorio
-from src.app.rutas_laboratorio import PENDIENTE_JUGAR, TAREAS_ENTRENAMIENTO, fps_entorno
+from src.app.rutas_laboratorio import TAREAS_ENTRENAMIENTO, fps_entorno
 from src.app.trabajos import GestorTrabajos, OperacionNoValida
 from src.data.biblioteca import ARCHIVOS, CARPETA_EN_CURSO, agregar, crear_ficha, nuevo_id
 from src.utils.configuracion import TipoEntorno, resolver_configuracion
@@ -47,9 +49,10 @@ def configs_con_biblioteca(tmp_path: Path) -> Path:
     return base
 
 
-def elemento(raiz: Path, tipo: str, entorno: str, valido: bool = True) -> str:
+def elemento(raiz: Path, tipo: str, entorno: str, valido: bool = True,
+             origen: str = "dashboard") -> str:
     """Añade a la biblioteca un elemento del tipo y entorno (roto si no es válido)."""
-    ficha = crear_ficha(nuevo_id(), entorno, tipo, f"{tipo} de prueba", "dashboard")
+    ficha = crear_ficha(nuevo_id(), entorno, tipo, f"{tipo} de prueba", origen)
     carpeta = agregar(raiz, ficha, lambda c: escribir_archivos(c, tipo, GYM[entorno]))
     if not valido:
         (carpeta / ARCHIVOS[tipo][0]).unlink()
@@ -58,9 +61,10 @@ def elemento(raiz: Path, tipo: str, entorno: str, valido: bool = True) -> str:
 
 @pytest.fixture(autouse=True)
 def tareas_de_juguete(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Los entrenamientos se encolan con una tarea que termina al momento."""
+    """Las sesiones y los entrenamientos se encolan con una tarea que termina al momento."""
     monkeypatch.setattr(rutas_laboratorio, "TAREAS_ENTRENAMIENTO",
                         dict.fromkeys(TAREAS_ENTRENAMIENTO, "tareas_app:esperar"))
+    monkeypatch.setattr(rutas_laboratorio, "TAREA_JUGAR", "tareas_app:esperar")
 
 
 @pytest.fixture
@@ -196,12 +200,14 @@ def test_metodo_desconocido_da_422(cliente) -> None:
     {"entorno": "halfcheetah", "modo": "experto"},
     {"entorno": "reacher", "modo": "experto", "partidas": 1000, "experto": "@", "semilla": 0},
 ])
-def test_una_sesion_valida_responde_501_hasta_su_rama(cliente, raiz, cuerpo) -> None:
+def test_una_sesion_valida_se_crea(cliente, raiz, cuerpo) -> None:
     if cuerpo.get("experto") == "@":
         cuerpo = {**cuerpo, "experto": elemento(raiz, "experto", cuerpo["entorno"])}
+    elif cuerpo["modo"] == "experto":  # sin experto pedido, el congelado
+        elemento(raiz, "experto", cuerpo["entorno"], origen="congelado")
     respuesta = cliente.post("/api/sesiones", json=cuerpo)
-    assert respuesta.status_code == 501
-    assert respuesta.json() == {"detail": PENDIENTE_JUGAR}
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["tipo"] == "sesion" and respuesta.json()["interactivo"] is True
 
 
 @pytest.mark.parametrize("cuerpo, mensaje", [
@@ -235,12 +241,14 @@ def test_sesion_que_no_vale_por_su_forma(cliente, cuerpo) -> None:
 GUARDAR = {"nombre": "cartpole_humano_1", "partidas": [0, 2]}
 
 
-def test_guardar_una_sesion_responde_501_hasta_su_rama(cliente_y_gestor) -> None:
+def test_una_sesion_que_no_creo_la_api_no_se_guarda(cliente_y_gestor) -> None:
+    """Solo las de POST /api/sesiones tienen carpeta de partidas."""
     cliente, gestor = cliente_y_gestor
     sesion = gestor.crear("sesion", "tareas_app:sumar", {"numeros": [1]}, interactivo=True)
+    gestor.esperar(sesion["id"], 30)
     respuesta = cliente.post(f"/api/sesiones/{sesion['id']}/guardar", json=GUARDAR)
-    assert respuesta.status_code == 501
-    assert respuesta.json() == {"detail": PENDIENTE_JUGAR}
+    assert respuesta.status_code == 409
+    assert "no es una sesión" in respuesta.json()["detail"]
 
 
 def test_guardar_algo_que_no_es_una_sesion(cliente_y_gestor) -> None:
@@ -1220,7 +1228,8 @@ def test_la_documentacion_tiene_todo_el_contrato(cliente) -> None:
     esquema = cliente.get("/openapi.json").json()
     for ruta in ("/api/estado", "/api/trabajos", "/api/trabajos/{id_trabajo}",
                  "/api/laboratorio/{entorno}", "/api/laboratorio/{entorno}/ajustes/{metodo}",
-                 "/api/sesiones", "/api/sesiones/{id_trabajo}/guardar", "/api/entrenamientos",
+                 "/api/sesiones", "/api/sesiones/{id_trabajo}/guardar",
+                 "/api/sesiones/{id_trabajo}", "/api/entrenamientos",
                  "/api/entrenamientos/cortados",
                  "/api/entrenamientos/cortados/{id_cortado}/reanudar",
                  "/api/entrenamientos/cortados/{id_cortado}"):

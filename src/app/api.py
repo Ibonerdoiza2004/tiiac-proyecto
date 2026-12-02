@@ -27,6 +27,7 @@ from src.app.rutas_laboratorio import crear_router_laboratorio
 from src.app.rutas_trabajos import crear_router_trabajos
 from src.app.trabajos import GestorTrabajos, OperacionNoValida, SinHueco, TrabajoDesconocido
 from src.data.biblioteca import Biblioteca
+from src.data.sesiones import limpiar_sesiones
 from src.utils.configuracion import (TipoEntorno, leer_configuracion_base,
                                      resolver_configuracion)
 from src.utils.validacion import es_entero, es_entero_positivo
@@ -110,7 +111,9 @@ def crear_app(ruta_config: Path = CONFIG_POR_DEFECTO,
     La configuración (y configs/dashboard.yaml, junto al YAML base) se lee y se
     comprueba aquí, una vez, con el formulario de cada entorno y método: si algo no
     vale, la aplicación no se crea. El gestor de trabajos se cierra al apagar el
-    servidor, así que no quedan procesos sueltos.
+    servidor, así que no quedan procesos sueltos. Las partidas de sesiones que quedasen
+    sin guardar de una ejecución anterior se borran (limpiar_sesiones): sus trabajos ya
+    no existen.
 
     Args:
         ruta_config: Ruta al YAML base.
@@ -131,6 +134,7 @@ def crear_app(ruta_config: Path = CONFIG_POR_DEFECTO,
     comprobar_esquemas(Path(ruta_config), dashboard)
     gestor = gestor or GestorTrabajos(aplicativo["procesos"])
     biblioteca = Biblioteca(aplicativo["biblioteca"], {e.id: e.gym for e in entornos})
+    limpiar_sesiones(biblioteca.raiz)
     estado_wandb = EstadoWandb(comprobar_wandb or modulo_wandb.comprobar_sesion_wandb)
 
     @asynccontextmanager

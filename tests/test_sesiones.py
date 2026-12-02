@@ -12,8 +12,8 @@ from test_seleccion import CARTPOLE_OBS, _partida_cartpole
 
 from src.data.biblioteca import CARPETA_SESIONES, Biblioteca
 from src.data.demostraciones import ARCHIVO_DEMOSTRACIONES, cargar_demostraciones
-from src.data.sesiones import (ARCHIVO_GUARDANDO, ARCHIVO_PARTIDAS, borrar_sesion,
-                               carpeta_sesion, escribir_sesion, guardar_sesion,
+from src.data.sesiones import (ARCHIVO_GUARDANDO, ARCHIVO_PARTIDAS, SesionNoDisponible,
+                               borrar_sesion, carpeta_sesion, escribir_sesion, guardar_sesion,
                                limpiar_sesiones, metadatos_humanos)
 from src.utils.archivos import turno_exclusivo
 
@@ -121,7 +121,7 @@ def test_guardar_unas_partidas_de_una_sesion_a_mano(tmp_path):
                                       {"id_episodio": 3, "semilla": 44}]}
     # Guardar cierra la sesión: sus partidas ya no esperan.
     assert not carpeta_sesion(tmp_path, id_trabajo).exists()
-    with pytest.raises(ValueError, match="ya se guardaron o se descartaron"):
+    with pytest.raises(SesionNoDisponible, match="ya se guardaron o se descartaron"):
         guardar_sesion(tmp_path, id_trabajo, "cartpole", [1], "Otra vez", *ESPACIOS)
 
 
@@ -152,7 +152,7 @@ def test_guardar_partidas_que_no_son_de_la_sesion(tmp_path, indices):
 def test_dos_guardar_a_la_vez_no_guardan_dos_veces(tmp_path):
     id_trabajo = _humana(tmp_path)
     with turno_exclusivo(carpeta_sesion(tmp_path, id_trabajo) / ARCHIVO_GUARDANDO):
-        with pytest.raises(ValueError, match="ya se está guardando"):
+        with pytest.raises(SesionNoDisponible, match="ya se está guardando"):
             guardar_sesion(tmp_path, id_trabajo, "cartpole", [0], "X", *ESPACIOS)
     assert Biblioteca(tmp_path, {"cartpole": "CartPole-v1"}).listar() == []
     guardar_sesion(tmp_path, id_trabajo, "cartpole", [0], "X", *ESPACIOS)
@@ -160,7 +160,7 @@ def test_dos_guardar_a_la_vez_no_guardan_dos_veces(tmp_path):
 
 
 def test_guardar_una_sesion_sin_partidas(tmp_path):
-    with pytest.raises(ValueError, match="no tiene partidas esperando"):
+    with pytest.raises(SesionNoDisponible, match="no tiene partidas esperando"):
         guardar_sesion(tmp_path, _id(), "cartpole", [0], "X", *ESPACIOS)
     assert not (tmp_path / CARPETA_SESIONES).exists()  # no crea nada
 
@@ -175,6 +175,17 @@ def test_borrar_y_limpiar(tmp_path):
     limpiar_sesiones(tmp_path)
     assert not (tmp_path / CARPETA_SESIONES).exists()
     limpiar_sesiones(tmp_path)  # tampoco
+
+
+def test_borrar_lo_que_otro_acaba_de_borrar(tmp_path, monkeypatch):
+    """Dos borrados a la vez (descartar y al_cancelar): el que llega tarde no falla."""
+    id_trabajo = _humana(tmp_path)
+
+    def otro_borra_antes(ruta, *args, **kwargs):
+        raise FileNotFoundError(ruta)
+
+    monkeypatch.setattr("src.data.sesiones.shutil.rmtree", otro_borra_antes)
+    borrar_sesion(tmp_path, id_trabajo)
 
 
 def test_limpiar_no_toca_la_biblioteca(tmp_path):

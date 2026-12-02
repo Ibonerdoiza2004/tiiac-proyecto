@@ -11,6 +11,9 @@ El archivo temporal ya lleva los metadatos con los que se guardará: los de una 
 a mano son de fuente «humano» (metadatos_humanos, con la semilla de cada partida); los
 de «Ver agente», los del experto de la E1 más un apartado ``sesion`` con la fecha y la
 semilla de cada partida. Al guardar solo unas, se quedan solo sus entradas.
+
+La API usa este módulo y no debe cargar PyTorch al arrancar: las demostraciones (que lo
+cargan) se importan dentro de las funciones que leen o escriben partidas.
 """
 
 from __future__ import annotations
@@ -21,19 +24,26 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from typing import TYPE_CHECKING
+
 from gymnasium import spaces
 
 from src.data.biblioteca import CARPETA_SESIONES, agregar_nuevo
-from src.data.demostraciones import (ARCHIVO_DEMOSTRACIONES, cargar_demostraciones,
-                                     fuente_demostraciones, guardar_demostraciones)
-from src.data.tipos import Trayectoria
 from src.utils.archivos import escribir_carpeta_nueva, turno_exclusivo
+
+if TYPE_CHECKING:
+    from src.data.tipos import Trayectoria
 
 ARCHIVO_PARTIDAS = "partidas.npz"
 # Cerrojo dentro de la carpeta de la sesión: dos «Guardar» a la vez no guardan dos veces.
 ARCHIVO_GUARDANDO = ".guardando"
 # Los ids de los trabajos del gestor (uuid4 en hexadecimal): solo esos nombran carpetas.
 _ID_TRABAJO = re.compile(r"^[0-9a-f]{32}$")
+
+
+class SesionNoDisponible(ValueError):
+    """La sesión no tiene partidas esperando (ya se guardaron, se descartaron o no
+    llegó a terminar ninguna) o se está guardando a la vez."""
 
 
 def carpeta_sesion(raiz: Path, id_trabajo: str) -> Path:
@@ -88,6 +98,8 @@ def escribir_sesion(raiz: Path, id_trabajo: str, partidas: Sequence[Trayectoria]
         ValueError: Si las partidas, los metadatos o el id no valen.
         FileExistsError: Si la sesión ya tenía partidas escritas.
     """
+    from src.data.demostraciones import guardar_demostraciones
+
     carpeta = carpeta_sesion(raiz, id_trabajo)
     escribir_carpeta_nueva(carpeta, lambda temporal: guardar_demostraciones(
         temporal / ARCHIVO_PARTIDAS, partidas, metadatos, espacio_observacion,
@@ -131,13 +143,16 @@ def guardar_sesion(raiz: Path, id_trabajo: str, entorno: str, indices: Sequence[
         (ResultadoGuardadoApi).
 
     Raises:
-        ValueError: Si la sesión no tiene partidas esperando (ya se guardaron o se
-            descartaron), se está guardando a la vez, o algún índice no es de una de sus
-            partidas.
+        SesionNoDisponible: Si la sesión no tiene partidas esperando (ya se guardaron o
+            se descartaron) o se está guardando a la vez.
+        ValueError: Si algún índice no es de una de sus partidas.
     """
+    from src.data.demostraciones import (ARCHIVO_DEMOSTRACIONES, cargar_demostraciones,
+                                         fuente_demostraciones, guardar_demostraciones)
+
     carpeta = carpeta_sesion(raiz, id_trabajo)
     if not (carpeta / ARCHIVO_PARTIDAS).is_file():
-        raise ValueError("Esta sesión no tiene partidas esperando a guardarse: ya se "
+        raise SesionNoDisponible("Esta sesión no tiene partidas esperando a guardarse: ya se "
                          "guardaron o se descartaron")
     try:
         with turno_exclusivo(carpeta / ARCHIVO_GUARDANDO, esperar=False):
@@ -159,16 +174,18 @@ def guardar_sesion(raiz: Path, id_trabajo: str, entorno: str, indices: Sequence[
                 fuente=fuente_demostraciones(elegidos))
             borrar_sesion(raiz, id_trabajo)
     except BlockingIOError:
-        raise ValueError("Esta sesión ya se está guardando") from None
+        raise SesionNoDisponible("Esta sesión ya se está guardando") from None
     return {"id": ficha["id"], "nombre": ficha["nombre"], "partidas": len(elegidas),
             "pares": sum(p.numero_pasos for p in elegidas)}
 
 
 def borrar_sesion(raiz: Path, id_trabajo: str) -> None:
-    """Borra las partidas de una sesión (nada si no tiene)."""
-    carpeta = carpeta_sesion(raiz, id_trabajo)
-    if carpeta.exists():
-        shutil.rmtree(carpeta)
+    """Borra las partidas de una sesión (nada si no tiene, también si otro las acaba de
+    borrar)."""
+    try:
+        shutil.rmtree(carpeta_sesion(raiz, id_trabajo))
+    except FileNotFoundError:
+        pass
 
 
 def limpiar_sesiones(raiz: Path) -> None:

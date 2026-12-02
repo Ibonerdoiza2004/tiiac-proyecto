@@ -83,8 +83,9 @@ estado inicial) manda su imagen, a los fps del entorno, y después un progreso
 partida. A mano, cada partida empieza esperando (lo avisa con ``esperando``) hasta la
 orden ``{"tipo": "empezar"}`` (cualquier tecla) o una tecla de control; después, la orden
 ``{"tipo": "accion", "accion": n | None}`` es la tecla que se mantiene pulsada, y sin
-tecla se juega ``accion_sin_tecla`` o la partida se para y lo vuelve a avisar. Cada partida terminada manda el evento ``partida_terminada`` con
-``{"indice", "pasos", "retorno", "semilla"}`` (``indice`` desde 0). ``finalizar``
+tecla se juega ``accion_sin_tecla`` o la partida se para y lo vuelve a avisar. Cada
+partida terminada manda el evento ``partida_terminada`` con ``{"indice", "pasos",
+"retorno", "semilla"}`` (``indice`` desde 0). ``finalizar``
 descarta la partida en curso; con el experto, la sesión acaba también al jugar todas.
 Al acabar, las partidas completas se escriben en la carpeta de la sesión
 (escribir_sesion: humanas, o con los metadatos del experto y un apartado ``sesion``)

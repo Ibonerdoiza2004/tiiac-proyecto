@@ -432,8 +432,9 @@ común a cualquier trabajo.
 | `POST /api/wandb/comprobar` | Vuelve a comprobar la sesión de W&B (tras `wandb login`, sin reiniciar) |
 | `GET /api/laboratorio/{entorno}` | Velocidad del entorno, si se juega a mano y partidas por defecto |
 | `GET /api/laboratorio/{entorno}/ajustes/{metodo}` | Hiperparámetros del formulario (experto, bc o gail) con los valores del perfil; textos, nivel y rangos en `configs/dashboard.yaml` (un límite que no existe no aparece) |
-| `POST /api/sesiones` | Jugar a mano o ver al experto (llega con `laboratorio-jugar-api`; hasta entonces valida y responde 501) |
-| `POST /api/sesiones/{id}/guardar` | Guardar partidas enteras de una sesión y cerrarla (ídem) |
+| `POST /api/sesiones` | Jugar a mano o ver al experto; sin hueco libre, 503 (una sesión no espera en la cola). Al terminar, sus partidas esperan en el servidor a que se guarden |
+| `POST /api/sesiones/{id}/guardar` | Guardar partidas enteras de una sesión terminada y cerrarla (409 si sigue en marcha o ya no tiene partidas esperando) |
+| `DELETE /api/sesiones/{id}` | Descartar una sesión: si sigue en marcha, se cancela; si ya terminó, se borran sus partidas. Lo no guardado también se borra al reiniciar la API |
 | `POST /api/entrenamientos` | Entrenar un experto, BC o GAIL, con nombre opcional para la biblioteca, W&B opcional y, en BC y GAIL, cuántas partidas de train usar (`cantidad`; por defecto, todas) |
 | `GET /api/entrenamientos/cortados` | Entrenamientos cortados (servidor apagado, proceso caído o fallo) que se pueden reanudar: argumentos, si tienen checkpoint y cuándo se guardó; con `?entorno=` |
 | `POST /api/entrenamientos/cortados/{id}/reanudar`, `DELETE /api/entrenamientos/cortados/{id}` | Reanudar uno (con los mismos argumentos; solo cambian la vista y W&B si se piden) o descartarlo |
