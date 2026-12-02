@@ -145,11 +145,20 @@ def test_ver_al_experto_sin_vista_y_guardar(app, tmp_path):
     assert final["estado"] == "terminado", final
     partidas = ResultadoSesion.model_validate(final["resultado"]).partidas
     assert [p.indice for p in partidas] == [0, 1, 2]
-    # Sin vista: ni imágenes ni un progreso por paso, uno por partida.
+    # Sin vista: ni imágenes ni un progreso por paso, uno por partida. El historial de
+    # la conexión trae como mucho el último de antes de conectar y después llegan los
+    # demás en directo; el gestor solo guarda el último, pero cuenta todos.
     assert not any(isinstance(m, bytes) for m in mensajes)
-    progresos = gestor.historial(trabajo["id"])
-    assert [(p["partida"], p["paso"]) for p in progresos] == [
-        (i + 1, p.pasos) for i, p in enumerate(partidas)]
+    esperados = [(i + 1, p.pasos) for i, p in enumerate(partidas)]
+    vistos = [(m["partida"], m["paso"]) for m in
+              [m for m in mensajes if isinstance(m, dict) and m["tipo"] == "historial"][0][
+                  "progreso"]
+              + [m["medidas"] for m in mensajes
+                 if isinstance(m, dict) and m["tipo"] == "progreso"]]
+    assert vistos and vistos == esperados[len(esperados) - len(vistos):]
+    assert final["progresos"] == 3
+    assert [(p["partida"], p["paso"]) for p in gestor.historial(trabajo["id"])] == [
+        esperados[-1]]
     respuesta = cliente.post(f"/api/sesiones/{trabajo['id']}/guardar",
                              json={"nombre": "Del experto", "partidas": [0, 2]})
     assert respuesta.status_code == 200, respuesta.json()
@@ -171,9 +180,10 @@ def test_ver_al_experto_con_vista(app, tmp_path):
         mensajes, codigo = leer_hasta_cierre(ws)
     assert codigo == 1000
     (partida,) = ResultadoSesion.model_validate(_final(mensajes)["resultado"]).partidas
-    # Un progreso por paso y por el estado inicial, cada uno con su imagen.
-    progresos = gestor.historial(trabajo["id"])
-    assert [p["paso"] for p in progresos] == list(range(partida.pasos + 1))
+    # Un progreso por paso y por el estado inicial (los cuenta todos, aunque el gestor
+    # guarde solo el último), cada uno con su imagen.
+    assert _final(mensajes)["progresos"] == partida.pasos + 1
+    assert [p["paso"] for p in gestor.historial(trabajo["id"])] == [partida.pasos]
     imagenes = [m for m in mensajes if isinstance(m, bytes)]
     assert imagenes and all(i[:2] == JPEG for i in imagenes)
 
@@ -190,8 +200,10 @@ def test_reconectar_no_pierde_nada_y_cerrar_una_pestana_no_la_cancela(app):
             historial = segunda.receive_json()
             assert historial["tipo"] == "historial"
             assert historial["eventos"] == gestor.eventos_propios(id_trabajo)
-            assert historial["progreso"][0] == {"partida": 1, "paso": 0, "retorno": 0.0,
-                                                "esperando": False}
+            # Del progreso, solo el último (uno por paso sería demasiado); las partidas
+            # terminadas, todas en los eventos.
+            (ultimo,) = historial["progreso"]
+            assert ultimo["partida"] >= 1
             # Como cerrar_y_esperar, pero queda la suscripción de la otra pestaña.
             primera.close()
             esperar_hasta(lambda: len(gestor._observadores) == 1, LIMITE)
