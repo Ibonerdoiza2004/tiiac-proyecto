@@ -24,5 +24,7 @@ export default defineConfig({
     setupFiles: ['./src/pruebas/preparar.js'],
     include: ['src/**/*.test.{js,jsx}'],
     restoreMocks: true,
+    // Los tests que montan la App sin APIs usan el backend simulado, no el real.
+    env: { VITE_API: 'simulado' },
   },
 });

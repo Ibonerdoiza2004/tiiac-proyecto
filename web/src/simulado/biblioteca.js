@@ -68,21 +68,21 @@ export function modelosSimulados(almacen, entorno) {
   ];
 }
 
-/** Una demostración del almacén como ElementoBibliotecaApi. */
-function comoElemento(d) {
+/** Una demostración del almacén como ElementoBibliotecaApi; motivo, si no es válida. */
+function comoElemento(d, motivo = null) {
   return {
     id: d.id, entorno: d.entorno, tipo: 'demostraciones', nombre: d.nombre, origen: d.origen ?? 'dashboard',
-    creado: d.creado ?? null, descripcion: null, fuente: d.fuente, artefacto: null, valido: true, motivo: null,
+    creado: d.creado ?? null, descripcion: null, fuente: d.fuente, artefacto: null, valido: !motivo, motivo,
     detalles: { tipo: d.tipo, partidas: d.partidas, pares: d.pares, fuente: d.fuente,
       splits: Boolean(d.detallePartidas?.some((p) => p.split)),
       ...(d.tipo === 'subconjunto' ? { conjunto: d.conjunto } : {}) },
   };
 }
 
-/** Una demostración del almacén como DemostracionApi. */
-function comoDemostracion(d) {
+/** Una demostración del almacén como DemostracionApi; motivo, si no es válida. */
+function comoDemostracion(d, motivo = null) {
   return { id: d.id, entorno: d.entorno, nombre: d.nombre, tipo: d.tipo, partidas: d.partidas, pares: d.pares,
-    fuente: d.fuente, origen: d.origen ?? 'dashboard', valido: true, motivo: null };
+    fuente: d.fuente, origen: d.origen ?? 'dashboard', valido: !motivo, motivo };
 }
 
 const entornoValido = (entorno) => ENTORNOS.some((e) => e.id === entorno);
@@ -98,6 +98,8 @@ const entornoValido = (entorno) => ENTORNOS.some((e) => e.id === entorno);
 export function crearApiBibliotecaSimulada({ almacen = crearAlmacen() } = {}) {
   const demostracion = (id) => almacen.demostraciones.find((d) => d.id === id);
   const conjuntoDe = (d) => (d.tipo === 'subconjunto' ? demostracion(d.conjunto) : d);
+  // Como el real: un subconjunto cuyo conjunto ya no está sale como no válido.
+  const motivo = (d) => (d.tipo === 'subconjunto' && !conjuntoDe(d) ? `no existe su conjunto ${d.conjunto}` : null);
 
   return {
     modelos(entorno) {
@@ -107,14 +109,15 @@ export function crearApiBibliotecaSimulada({ almacen = crearAlmacen() } = {}) {
 
     demostraciones(entorno) {
       return entornoValido(entorno)
-        ? Promise.resolve(copia(almacen.demostraciones.filter((d) => d.entorno === entorno).map(comoDemostracion)))
+        ? Promise.resolve(copia(almacen.demostraciones.filter((d) => d.entorno === entorno)
+          .map((d) => comoDemostracion(d, motivo(d)))))
         : rechazar(422, `Entorno desconocido: ${entorno}`);
     },
 
     elemento(id) {
       const d = demostracion(id);
       if (d) {
-        return Promise.resolve(copia(comoElemento(d)));
+        return Promise.resolve(copia(comoElemento(d, motivo(d))));
       }
       const modelo = ENTORNOS.flatMap((e) => modelosSimulados(almacen, e.id)).find((m) => m.id === id);
       return modelo ? Promise.resolve(copia(modelo)) : rechazar(404, `No existe el elemento ${id}`);
@@ -123,8 +126,12 @@ export function crearApiBibliotecaSimulada({ almacen = crearAlmacen() } = {}) {
     partidas(id) {
       const d = demostracion(id);
       if (!d) {
-        return ENTORNOS.some((e) => modelosSimulados(almacen, e.id).some((m) => m.id === id))
-          ? rechazar(422, `${id} no son demostraciones`) : rechazar(404, `No existe el elemento ${id}`);
+        const modelo = ENTORNOS.flatMap((e) => modelosSimulados(almacen, e.id)).find((m) => m.id === id);
+        return modelo ? rechazar(422, `${id} no son demostraciones: es de tipo ${modelo.tipo}`)
+          : rechazar(404, `No existe el elemento ${id}`);
+      }
+      if (motivo(d)) {
+        return rechazar(422, `Las demostraciones ${id} no son válidas: ${motivo(d)}`);
       }
       if (d.tipo === 'conjunto') {
         return Promise.resolve(copia(d.detallePartidas));
@@ -137,10 +144,11 @@ export function crearApiBibliotecaSimulada({ almacen = crearAlmacen() } = {}) {
 
     crearSubconjunto({ conjunto, partidas, nombre } = {}) {
       const origen = demostracion(conjunto);
-      if (!origen) {
+      const esModelo = ENTORNOS.some((e) => modelosSimulados(almacen, e.id).some((m) => m.id === conjunto));
+      if (!origen && !esModelo) {
         return rechazar(422, `No existe el conjunto ${conjunto}`);
       }
-      if (origen.tipo !== 'conjunto') {
+      if (!origen || origen.tipo !== 'conjunto') {
         return rechazar(422, `${conjunto} no es un conjunto de demostraciones`);
       }
       if (typeof nombre !== 'string' || nombre.length < 1 || nombre.length > LARGO_NOMBRE || !/\S/.test(nombre)) {

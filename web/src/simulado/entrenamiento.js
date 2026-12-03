@@ -1,30 +1,47 @@
 /**
- * Backend simulado de entrenamiento: implementa la misma ApiEntrenamiento que
- * src/api/entrenamiento.js, en el navegador, mientras no existe laboratorio-entrenar-api.
+ * Entrenar simulado: la misma ApiEntrenamiento que src/api/entrenamiento.js, en el
+ * navegador (VITE_API=simulado y tests), con el protocolo único de trabajos del servidor
+ * simulado (./trabajos.js).
  *
  * No entrena nada: las curvas son inventadas (se acercan al objetivo con ruido, a unas
- * 40 actualizaciones por entrenamiento) para poder probar la interfaz. Los hiperparámetros
- * sí son los de configs/ (perfiles.json) y se validan como lo hará el backend real.
+ * 40 actualizaciones por entrenamiento) con los nombres de las medidas reales (trpo/…,
+ * evaluacion/…, discriminador/…, validacion/…, bc/…). Los hiperparámetros sí son los de
+ * configs/ (perfiles.json) y se validan como en el backend real. Los modelos se guardan
+ * en la biblioteca simulada y las demostraciones salen de ella.
  */
 
 import { ErrorApi } from '../api/http.js';
-import { ESTADOS_ENTRENAMIENTO, METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA }
-  from '../api/entrenamiento.js';
+import { METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA } from '../api/entrenamiento.js';
+import { buscarEntorno, ENTORNOS } from '../entornos.js';
 import { camposPorRuta, hojasDeAjustes, leerCampo } from '../entrenamiento/ajustes.js';
 import { crearAlmacen } from './almacen.js';
+import { crearApiBibliotecaSimulada } from './biblioteca.js';
+import DEMOSTRACIONES from './demostraciones.json';
 import { crearAleatorio, crearSimulacion } from './entornos.js';
 import PERFILES from './perfiles.json';
+import { crearServidorTrabajosSimulado } from './trabajos.js';
 
 /** Milisegundos entre dos actualizaciones simuladas. */
 export const INTERVALO_SIMULADO_MS = 200;
 /** Actualizaciones que dura, más o menos, un entrenamiento simulado completo. */
 export const ACTUALIZACIONES = 40;
 
+const NOMBRES_METODO = { [METODOS.EXPERTO]: 'Experto', [METODOS.GAIL]: 'GAIL', [METODOS.BC]: 'BC' };
+const LARGO_NOMBRE = 100;
+const GRUPO_VALIDO = /^[A-Za-z0-9_.-]{1,128}$/;
+
 function rechazar(estado, mensaje) {
   return Promise.reject(new ErrorApi(mensaje, { estado, detalle: { detail: mensaje } }));
 }
 
 const copia = (valor) => JSON.parse(JSON.stringify(valor));
+const dosCifras = (n) => String(n).padStart(2, '0');
+
+/** Nombre por defecto, como nombre_por_defecto de src/data/biblioteca.py. */
+export function nombrePorDefecto(metodo, entorno, fecha = new Date()) {
+  return `${NOMBRES_METODO[metodo]} · ${buscarEntorno(entorno).nombre} · ${dosCifras(fecha.getDate())}/`
+    + `${dosCifras(fecha.getMonth() + 1)} ${dosCifras(fecha.getHours())}:${dosCifras(fecha.getMinutes())}`;
+}
 
 /** Comprueba los ajustes contra el esquema y devuelve los valores efectivos por ruta. */
 function efectivos(esquema, ajustes) {
@@ -47,8 +64,8 @@ function efectivos(esquema, ajustes) {
   return valores;
 }
 
-/** Curvas inventadas: se acercan a un valor final con ruido, según la fracción hecha. */
-function medidasSimuladas(metodo, fraccion, valores, aleatorio, paso, anterior) {
+/** Curvas inventadas, con las claves de las medidas reales, según la fracción hecha. */
+function medidasSimuladas(metodo, fraccion, valores, aleatorio, evaluar) {
   const ruido = (escala) => (aleatorio() - 0.5) * escala;
   const acercar = (inicio, fin, rapidez) => inicio + (fin - inicio) * (1 - Math.exp(-rapidez * fraccion));
   if (metodo === METODOS.EXPERTO) {
@@ -57,24 +74,20 @@ function medidasSimuladas(metodo, fraccion, valores, aleatorio, paso, anterior) 
     // Más allá del objetivo, también si es negativo (MountainCar, Acrobot, Reacher), para que
     // lo alcance hacia el 60 % del presupuesto, como el experto congelado de CartPole.
     const final = objetivo + Math.abs(objetivo) * 0.1;
-    return { retorno_medio: acercar(inicio, final, 4) + ruido(Math.abs(objetivo) * 0.05) };
+    const retorno = acercar(inicio, final, 4);
+    return { 'trpo/retorno_real_medio': retorno + ruido(Math.abs(objetivo) * 0.08),
+      ...(evaluar ? { 'evaluacion/retorno_medio': retorno + ruido(Math.abs(objetivo) * 0.05) } : {}) };
   }
   if (metodo === METODOS.BC) {
-    return {
-      perdida_train: acercar(0.7, 0.05, 5) + ruido(0.02),
-      perdida_validacion: acercar(0.75, 0.12, 4) + ruido(0.03),
-    };
+    return { 'bc/train/perdida': acercar(0.7, 0.05, 5) + ruido(0.02),
+      'bc/val/perdida': acercar(0.75, 0.12, 4) + ruido(0.03) };
   }
-  const medidas = {
-    recompensa_gail_media: acercar(0.2, 0.69, 3) + ruido(0.05),
-    discriminador_aciertos: acercar(0.95, 0.55, 3) + ruido(0.04),
+  return {
+    'trpo/recompensa_gail_media': acercar(0.2, 0.69, 3) + ruido(0.05),
+    'discriminador/acierto_experto': acercar(0.95, 0.55, 3) + ruido(0.04),
+    'discriminador/acierto_agente': acercar(0.95, 0.55, 3) + ruido(0.04),
+    ...(evaluar ? { 'validacion/retorno_medio': acercar(20, 480, 3) + ruido(30) } : {}),
   };
-  // Se valida cada evaluar_cada iteraciones y en la última, aunque una actualización salte varias.
-  const cada = valores.get('gail.evaluar_cada');
-  if (Math.floor(paso / cada) > Math.floor(anterior / cada) || fraccion >= 1) {
-    medidas.retorno_validacion = acercar(20, 480, 3) + ruido(30);
-  }
-  return medidas;
 }
 
 /**
@@ -82,40 +95,121 @@ function medidasSimuladas(metodo, fraccion, valores, aleatorio, paso, anterior) 
  *
  * @param {object} [opciones]
  * @param {import('./almacen.js').Almacen} [opciones.almacen] Biblioteca simulada, la misma
- *   que la de crearApiLaboratorioSimulada para ver lo que se guarda al jugar.
+ *   que la de las demás APIs simuladas.
+ * @param {ReturnType<typeof crearServidorTrabajosSimulado>} [opciones.servidor]
  * @param {(entorno: string, foto: object) => Promise<Blob>} [opciones.dibujar] Dibuja la
  *   vista (por defecto, dibujarFotograma de ./dibujo.js, que necesita un navegador).
  * @param {number} [opciones.semilla] Semilla de las curvas inventadas.
  * @returns {import('../api/entrenamiento.js').ApiEntrenamiento}
  */
-export function crearApiEntrenamientoSimulada({ almacen = crearAlmacen(), dibujar, semilla = 5000 } = {}) {
-  const entrenamientos = new Map();
+export function crearApiEntrenamientoSimulada({ almacen = crearAlmacen(), dibujar, semilla = 5000,
+  servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO_SIMULADO_MS }) } = {}) {
+  const biblioteca = crearApiBibliotecaSimulada({ almacen });
   const pintar = dibujar
     ?? ((entorno, foto) => import('./dibujo.js').then((m) => m.dibujarFotograma(entorno, foto)));
-
   const esquema = (entorno, metodo) => PERFILES[entorno]?.[metodo];
+  let creados = 0;
+
+  /** Partidas de train que darían estos datos (para comprobar cantidad, como la ruta real). */
+  const partidasTrain = (entorno, ids) => {
+    const elegidos = ids.map((id) => almacen.demostraciones.find((d) => d.id === id));
+    const [unico] = elegidos;
+    if (elegidos.length === 1 && unico.tipo === 'conjunto' && unico.detallePartidas?.some((p) => p.split)) {
+      return unico.detallePartidas.filter((p) => p.split === 'train').length;
+    }
+    // Si no, se reparte con la proporción del perfil, como repartir_combinado.
+    const partidas = new Set(elegidos.flatMap((d) => (d.tipo === 'subconjunto'
+      ? d.ids.map((i) => `${d.conjunto}:${i}`)
+      : d.detallePartidas.map((p) => `${d.id}:${p.id_episodio}`))));
+    const { partidas_train: train, partidas_validacion: validacion } = DEMOSTRACIONES[entorno];
+    return partidas.size - Math.max(1, Math.round(partidas.size * (validacion / (train + validacion))));
+  };
+
+  const lanzar = (publicos, valores) => {
+    const { entorno, metodo } = publicos;
+    creados += 1;
+    const aleatorio = crearAleatorio(semilla + creados);
+    const simulacion = METODOS_CON_VISTA.has(metodo) ? crearSimulacion(entorno, crearAleatorio(semilla + creados + 1)) : null;
+    const { unidad, campo, bloque } = esquema(entorno, metodo).duracion;
+    // Como el real: el valor del campo de la duración, redondeado al bloque en el experto.
+    const total = bloque ? Math.ceil(valores.get(campo) / valores.get(bloque)) * valores.get(bloque) : valores.get(campo);
+    const porIteracion = metodo === METODOS.EXPERTO ? valores.get('experto.trpo.pasos_por_iteracion') : 1;
+    const iteraciones = Math.ceil(total / porIteracion);
+    const salto = Math.max(1, Math.ceil(iteraciones / ACTUALIZACIONES));
+    const evaluarCada = { [METODOS.EXPERTO]: valores.get('experto.evaluar_cada'),
+      [METODOS.GAIL]: valores.get('gail.evaluar_cada'), [METODOS.BC]: 1 }[metodo];
+
+    return servidor.crear('entrenamiento', publicos, (canal) => {
+      let iteracion = 0;
+      let vista = publicos.vista;
+      let terminado = false;
+      let mejor = { valor: Infinity, iteracion: 0 };
+      const terminar = (incompleto) => {
+        terminado = true;
+        const modelo = { id: almacen.nuevoId('modelo'), nombre: publicos.nombre, incompleto };
+        almacen.modelos.push({ ...modelo, entorno, metodo,
+          resumen: { unidad, paso: iteracion * porIteracion }, creado: new Date().toISOString() });
+        canal.terminar({ modelo, semilla: publicos.semilla,
+          resumen: { [metodo === METODOS.BC ? 'epocas' : 'iteraciones']: iteracion, incompleto } });
+      };
+      return {
+        paso() {
+          if (terminado) {
+            return;
+          }
+          const anterior = iteracion;
+          iteracion = Math.min(iteraciones, iteracion + salto);
+          const evaluar = Math.floor(iteracion / evaluarCada) > Math.floor(anterior / evaluarCada)
+            || iteracion === iteraciones;
+          const medidas = medidasSimuladas(metodo, iteracion / iteraciones, valores, aleatorio, evaluar);
+          canal.progreso({ paso: unidad === 'pasos' ? iteracion * porIteracion : iteracion,
+            [metodo === METODOS.BC ? 'epoca' : 'iteracion']: iteracion, ...medidas });
+          if (vista && simulacion) {
+            for (let i = 0; i < 5; i += 1) {
+              const fin = simulacion.paso(simulacion.accionExperto(aleatorio));
+              if (fin.terminado || fin.truncado) {
+                simulacion.reiniciar();
+              }
+            }
+            pintar(entorno, simulacion.foto()).then(canal.imagen).catch(() => {});
+          }
+          if (metodo === METODOS.EXPERTO && medidas['evaluacion/retorno_medio'] >= valores.get('experto.retorno_objetivo')) {
+            terminar(false);
+          } else if (metodo === METODOS.BC && medidas['bc/val/perdida'] < mejor.valor) {
+            mejor = { valor: medidas['bc/val/perdida'], iteracion };
+          } else if (metodo === METODOS.BC && iteracion - mejor.iteracion >= valores.get('bc.paciencia')) {
+            terminar(false);
+          }
+          if (!terminado && iteracion >= iteraciones) {
+            terminar(false);
+          }
+        },
+        orden(orden) {
+          if (orden.tipo === 'vista') {
+            vista = Boolean(orden.activa) && simulacion !== null;
+          } else if (orden.tipo === 'finalizar' && !terminado) {
+            terminar(iteracion < iteraciones);
+          }
+        },
+      };
+    }, { intervalo: INTERVALO_SIMULADO_MS });
+  };
 
   return {
     ajustes(entorno, metodo) {
       if (!PERFILES[entorno]) {
-        return rechazar(404, `Entorno desconocido: ${entorno}`);
+        return rechazar(422, `Entorno desconocido: ${entorno}`);
       }
       return esquema(entorno, metodo) ? Promise.resolve(copia(esquema(entorno, metodo)))
         : rechazar(422, `Método desconocido: ${metodo}`);
     },
 
-    demostraciones(entorno) {
-      if (!PERFILES[entorno]) {
-        return rechazar(404, `Entorno desconocido: ${entorno}`);
-      }
-      // Solo los campos de DemostracionApi, como el backend real.
-      return Promise.resolve(copia(almacen.demostraciones
-        .filter((d) => d.entorno === entorno)
-        .map(({ id, nombre, tipo, partidas, pares, fuente }) => ({ id, nombre, tipo, partidas, pares, fuente }))));
-    },
+    demostraciones: (entorno) => biblioteca.demostraciones(entorno),
+    partidas: (id) => biblioteca.partidas(id),
 
-    crear({ entorno, metodo, ajustes = {}, datos = [], vista = false, wandb = false } = {}) {
-      if (!PERFILES[entorno]) {
+    crear({ entorno, metodo, nombre, ajustes = {}, datos = [], cantidad, semilla: pedida, vista = false,
+      wandb = false, grupo } = {}) {
+      if (!ENTORNOS.some((e) => e.id === entorno)) {
         return rechazar(422, `Entorno desconocido: ${entorno}`);
       }
       if (!esquema(entorno, metodo)) {
@@ -124,20 +218,31 @@ export function crearApiEntrenamientoSimulada({ almacen = crearAlmacen(), dibuja
       if (typeof vista !== 'boolean' || typeof wandb !== 'boolean') {
         return rechazar(422, 'vista y wandb deben ser booleanos');
       }
+      if (nombre !== undefined && (typeof nombre !== 'string' || !/\S/.test(nombre) || nombre.length > LARGO_NOMBRE)) {
+        return rechazar(422, `El nombre debe tener entre 1 y ${LARGO_NOMBRE} caracteres y alguno visible`);
+      }
+      if (grupo !== undefined && (!wandb || !GRUPO_VALIDO.test(grupo))) {
+        return rechazar(422, 'El grupo de W&B solo tiene sentido con wandb: true (letras, números, «.», «_» y «-»)');
+      }
       if (vista && !METODOS_CON_VISTA.has(metodo)) {
-        return rechazar(422, 'BC no juega partidas mientras entrena: no tiene vista');
+        return rechazar(422, 'BC no juega partidas mientras entrena: no admite vista');
       }
       if (!Array.isArray(datos) || new Set(datos).size !== datos.length) {
-        return rechazar(422, 'datos debe ser una lista de identificadores sin repetir');
+        return rechazar(422, 'Hay conjuntos repetidos en datos');
       }
       if (METODOS_CON_DATOS.has(metodo) && datos.length === 0) {
-        return rechazar(422, 'Elige al menos un conjunto de demostraciones');
+        return rechazar(422, `${metodo.toUpperCase()} necesita al menos un conjunto en datos`);
       }
-      if (!METODOS_CON_DATOS.has(metodo) && datos.length > 0) {
+      if (!METODOS_CON_DATOS.has(metodo) && (datos.length > 0 || cantidad !== undefined)) {
         return rechazar(422, 'El experto no usa demostraciones');
       }
-      const ajenos = datos.filter((id) => !almacen.demostraciones
-        .some((d) => d.id === id && d.entorno === entorno));
+      if (cantidad !== undefined && (!Number.isInteger(cantidad) || cantidad < 1)) {
+        return rechazar(422, 'cantidad debe ser un entero positivo');
+      }
+      if (pedida !== undefined && (!Number.isInteger(pedida) || pedida < 0)) {
+        return rechazar(422, 'semilla debe ser un entero no negativo');
+      }
+      const ajenos = datos.filter((id) => !almacen.demostraciones.some((d) => d.id === id && d.entorno === entorno));
       if (ajenos.length) {
         return rechazar(422, `Demostraciones que no son de ${entorno}: ${ajenos.join(', ')}`);
       }
@@ -147,136 +252,54 @@ export function crearApiEntrenamientoSimulada({ almacen = crearAlmacen(), dibuja
       } catch (error) {
         return rechazar(422, error.message);
       }
-      // Como el real: el valor del campo de la duración, redondeado al bloque en el experto.
-      const { unidad, campo, bloque } = esquema(entorno, metodo).duracion;
-      const total = bloque ? Math.ceil(valores.get(campo) / valores.get(bloque)) * valores.get(bloque)
-        : valores.get(campo);
-      const id = almacen.nuevoId('entrenamiento');
-      entrenamientos.set(id, { entorno, metodo, ajustes: copia(ajustes), datos: [...datos], vista,
-        wandb, valores, duracion: { unidad, total }, semilla: semilla + entrenamientos.size });
-      return Promise.resolve({ id, entorno, metodo, duracion: { unidad, total } });
+      let efectiva = null;
+      if (METODOS_CON_DATOS.has(metodo)) {
+        const train = partidasTrain(entorno, datos);
+        if (cantidad !== undefined && cantidad > train) {
+          return rechazar(422, `Se piden ${cantidad} partidas de train y estos datos tienen ${train}`);
+        }
+        efectiva = cantidad ?? train;
+      }
+      const publicos = { entorno, metodo, nombre: nombre ?? nombrePorDefecto(metodo, entorno), ajustes: copia(ajustes),
+        datos: [...datos], cantidad: efectiva, semilla: pedida ?? 0, vista, wandb,
+        grupo: wandb ? grupo ?? `dashboard-${entorno}` : null, en_curso: almacen.nuevoId('en-curso') };
+      return Promise.resolve(lanzar(publicos, valores));
     },
 
-    conectar(id, callbacks = {}) {
-      const entreno = entrenamientos.get(id);
-      if (!entreno) {
-        throw new ErrorApi(`Entrenamiento desconocido: ${id}`, { estado: 404 });
+    seguir: (id, callbacks) => servidor.seguir(id, callbacks),
+
+    cortados(entorno) {
+      return Promise.resolve(copia((almacen.cortados ?? []).filter((c) => !c.argumentos
+        || c.argumentos.entorno === entorno || !entorno)));
+    },
+
+    reanudar(id, { vista, wandb, grupo } = {}) {
+      const cortados = almacen.cortados ?? [];
+      const cortado = cortados.find((c) => c.id === id);
+      if (!cortado) {
+        return rechazar(404, `No existe el entrenamiento cortado ${id}`);
       }
-      entrenamientos.delete(id);
-      const { entorno, metodo, valores, duracion } = entreno;
-      const aleatorio = crearAleatorio(entreno.semilla);
-      const simulacion = METODOS_CON_VISTA.has(metodo)
-        ? crearSimulacion(entorno, crearAleatorio(entreno.semilla + 1)) : null;
-      const salto = metodo === METODOS.EXPERTO
-        ? Math.max(1, Math.ceil(duracion.total / ACTUALIZACIONES / valores.get('experto.trpo.pasos_por_iteracion')))
-          * valores.get('experto.trpo.pasos_por_iteracion')
-        : Math.max(1, Math.ceil(duracion.total / ACTUALIZACIONES));
-      let activa = true;
-      let terminado = false;
-      let vista = entreno.vista;
-      let paso = 0;
-      let reloj = null;
-      let mejor = { valor: Infinity, paso: 0 };
-      let ultimas = {};
+      if (!cortado.valido) {
+        return rechazar(422, `No se puede reanudar: ${cortado.motivo}`);
+      }
+      const { entorno, metodo } = cortado.argumentos;
+      const publicos = { ...copia(cortado.argumentos), ...(vista === undefined ? {} : { vista }),
+        ...(wandb === undefined ? {} : { wandb }) };
+      if (publicos.vista && !METODOS_CON_VISTA.has(metodo)) {
+        return rechazar(422, 'BC no juega partidas mientras entrena: no admite vista');
+      }
+      publicos.grupo = publicos.wandb ? grupo ?? publicos.grupo ?? `dashboard-${entorno}` : null;
+      almacen.cortados = cortados.filter((c) => c.id !== id);
+      return Promise.resolve(lanzar(publicos, efectivos(esquema(entorno, metodo), publicos.ajustes)));
+    },
 
-      const avisar = (callback, ...argumentos) => {
-        if (activa) {
-          callback?.(...argumentos);
-        }
-      };
-      const parar = () => {
-        clearInterval(reloj);
-        reloj = null;
-      };
-      const terminar = (incompleto, motivo) => {
-        terminado = true;
-        parar();
-        const nombre = `${metodo}_${entorno}_${almacen.modelos.filter((m) => m.entorno === entorno
-          && m.metodo === metodo).length + 1}`;
-        const resumen = { unidad: duracion.unidad, paso, total: duracion.total, motivo,
-          medidas: ultimas, ajustes: entreno.ajustes, datos: entreno.datos, wandb: entreno.wandb };
-        almacen.modelos.push({ id: almacen.nuevoId('modelo'), nombre, entorno, metodo, incompleto,
-          resumen, creado: new Date().toISOString() });
-        // Como el servidor real, la respuesta llega después, no dentro de la llamada.
-        setTimeout(() => {
-          avisar(callbacks.alTerminar, { modelo: { nombre, incompleto }, resumen: copia(resumen) });
-          activa = false;
-        }, 0);
-      };
-      const dibujarVista = () => {
-        if (!vista || !simulacion) {
-          return;
-        }
-        for (let i = 0; i < 5; i += 1) {
-          const { terminado: fin, truncado } = simulacion.paso(simulacion.accionExperto(aleatorio));
-          if (fin || truncado) {
-            simulacion.reiniciar();
-          }
-        }
-        pintar(entorno, simulacion.foto())
-          .then((imagen) => avisar(callbacks.alImagen, imagen))
-          .catch((error) => avisar(callbacks.alError, error));
-      };
-      const avanzar = () => {
-        if (!activa || terminado) {
-          return;
-        }
-        const anterior = paso;
-        paso = Math.min(duracion.total, paso + salto);
-        const fraccion = paso / duracion.total;
-        ultimas = medidasSimuladas(metodo, fraccion, valores, aleatorio, paso, anterior);
-        avisar(callbacks.alProgreso, { paso, medidas: { ...ultimas } });
-        dibujarVista();
-        if (metodo === METODOS.EXPERTO && ultimas.retorno_medio >= valores.get('experto.retorno_objetivo')) {
-          terminar(false, 'objetivo alcanzado');
-        } else if (metodo === METODOS.BC && ultimas.perdida_validacion < mejor.valor) {
-          mejor = { valor: ultimas.perdida_validacion, paso };
-        } else if (metodo === METODOS.BC && paso - mejor.paso >= valores.get('bc.paciencia')) {
-          terminar(false, 'parada temprana');
-        }
-        if (!terminado && paso >= duracion.total) {
-          terminar(false, 'presupuesto completo');
-        }
-      };
-      const arrancar = () => {
-        reloj = setInterval(avanzar, INTERVALO_SIMULADO_MS);
-      };
-
-      setTimeout(() => avisar(callbacks.alEstado, ESTADOS_ENTRENAMIENTO.EN_MARCHA), 0);
-      arrancar();
-
-      const orden = (accion) => {
-        if (!activa) {
-          return false;
-        }
-        if (!terminado) {
-          accion();
-        }
-        return true;
-      };
-      return {
-        pausar: () => orden(() => {
-          if (reloj) {
-            parar();
-            setTimeout(() => avisar(callbacks.alEstado, ESTADOS_ENTRENAMIENTO.PAUSADO), 0);
-          }
-        }),
-        reanudar: () => orden(() => {
-          if (!reloj) {
-            arrancar();
-            setTimeout(() => avisar(callbacks.alEstado, ESTADOS_ENTRENAMIENTO.EN_MARCHA), 0);
-          }
-        }),
-        cambiarVista: (activar) => orden(() => {
-          vista = Boolean(activar) && simulacion !== null;
-        }),
-        // Si ya ha terminado, su mensaje está de camino: finalizar no lo pierde.
-        finalizar: () => orden(() => terminar(true, 'finalizado por el usuario')),
-        cerrar() {
-          activa = false;
-          parar();
-        },
-      };
+    descartarCortado(id) {
+      const cortados = almacen.cortados ?? [];
+      if (!cortados.some((c) => c.id === id)) {
+        return rechazar(404, `No existe el entrenamiento cortado ${id}`);
+      }
+      almacen.cortados = cortados.filter((c) => c.id !== id);
+      return Promise.resolve();
     },
   };
 }

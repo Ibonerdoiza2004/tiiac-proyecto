@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ENTORNOS } from '../entornos.js';
-import { apiConSocket } from '../pruebas/apiConSocket.js';
+import { apiConSocket, mensajes, trabajoDePrueba } from '../pruebas/apiConSocket.js';
 import { crearAlmacen } from '../simulado/almacen.js';
 import { INTERVALO_SIMULADO_MS, crearApiEntrenamientoSimulada } from '../simulado/entrenamiento.js';
 import Laboratorio from './Laboratorio.jsx';
@@ -25,13 +25,16 @@ async function jugarUnaPartida(origen) {
   await pulsar('Ver agente');
   await pulsar('Ver al experto');
   const socket = doble.sockets[0];
+  const trabajo = trabajoDePrueba('s1', 'sesion', { entorno: origen, modo: 'experto', partidas: 15 });
   act(() => {
     socket.abrir();
+    socket.recibir(mensajes.estado(trabajo, 'en_marcha'));
+    socket.recibir(mensajes.historial());
     socket.recibir(new Blob(['imagen']));
-    socket.recibir({ tipo: 'estado', partida: 2, paso: 4, retorno: 4, pares: 14, esperando: false });
-    socket.recibir({ tipo: 'partida_terminada', partida: PARTIDA });
+    socket.recibir(mensajes.progreso({ partida: 2, paso: 4, retorno: 4, esperando: false }));
+    socket.recibir(mensajes.partidaTerminada(PARTIDA));
   });
-  return { ...doble, socket, vista };
+  return { ...doble, socket, vista, trabajo };
 }
 
 function esperarPanelLimpio() {
@@ -45,8 +48,11 @@ function esperarPanelLimpio() {
 
 describe('cambio de entorno', () => {
   it.each(CAMBIOS)('tras guardar, de %s a %s no queda nada del anterior', async (origen, destino) => {
-    const { api, socket, vista } = await jugarUnaPartida(origen);
-    act(() => socket.recibir({ tipo: 'sesion_terminada', partidas: [PARTIDA] }));
+    const { api, socket, vista, trabajo } = await jugarUnaPartida(origen);
+    act(() => {
+      socket.recibir(mensajes.estado(trabajo, 'terminado', { resultado: { partidas: [PARTIDA] } }));
+      socket.caer(1000);
+    });
     fireEvent.change(screen.getByLabelText('Nombre del conjunto'), { target: { value: 'mio' } });
     await pulsar('Guardar en la biblioteca');
     expect(screen.getByText(/Guardado «mio»/)).toBeInTheDocument();
@@ -89,11 +95,11 @@ describe('cambio de entorno', () => {
     http.obtener.mockReturnValueOnce(new Promise((resolver) => {
       responder = resolver;
     }));
-    http.obtener.mockResolvedValueOnce({ fps: 50, partidas_experto: 30 });
+    http.obtener.mockResolvedValueOnce({ fps: 50, partidas_experto: 30, partidas_maximas: 1000 });
     const vista = render(<Laboratorio entorno="cartpole" api={api} apiEntrenamiento={ENTRENAMIENTO} />);
     vista.rerender(<Laboratorio entorno="reacher" api={api} apiEntrenamiento={ENTRENAMIENTO} />);
     await act(async () => {});
-    await act(async () => responder({ fps: 50, partidas_experto: 15 }));
+    await act(async () => responder({ fps: 50, partidas_experto: 15, partidas_maximas: 1000 }));
     expect(screen.getByRole('spinbutton')).toHaveValue(30);
   });
 });
@@ -134,16 +140,17 @@ describe('entrenar en los dos paneles', () => {
 
     // GAIL más corto que el experto: dos iteraciones.
     fireEvent.click(within(imitar).getByRole('checkbox', { name: /experto congelado/ }));
+    await avanzar(0);
     fireEvent.change(within(imitar).getByLabelText('iteraciones'), { target: { value: '2' } });
     await clic(within(imitar).getByRole('button', { name: 'Entrenar GAIL' }));
     await avanzar(INTERVALO_SIMULADO_MS * 3);
-    expect(within(imitar).getByText(/gail_cartpole_1/)).toBeInTheDocument();
+    expect(within(imitar).getByText(/Modelo guardado en la biblioteca: «GAIL · CartPole/)).toBeInTheDocument();
     expect(within(explorar).getByRole('button', { name: 'Finalizar' })).toBeEnabled();
     expect(ocupado).toHaveBeenLastCalledWith(true);
 
     await clic(within(explorar).getByRole('button', { name: 'Finalizar' }));
-    expect(within(explorar).getByText(/experto_cartpole_1/)).toBeInTheDocument();
+    expect(within(explorar).getByText(/Modelo guardado en la biblioteca: «Experto · CartPole/)).toBeInTheDocument();
     expect(ocupado).toHaveBeenLastCalledWith(false);
-    expect(almacen.modelos.map((m) => m.nombre).sort()).toEqual(['experto_cartpole_1', 'gail_cartpole_1']);
+    expect(almacen.modelos.map((m) => m.metodo).sort()).toEqual(['experto', 'gail']);
   });
 });

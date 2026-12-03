@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 
-import { ALEATORIO, MAXIMO_PARTIDAS, TIPOS_MODELO } from '../api/comparar.js';
+import { ALEATORIO, TIPOS_MODELO } from '../api/comparar.js';
 import { ESTADOS_TRABAJO } from '../api/trabajos.js';
+import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
@@ -23,14 +24,21 @@ const ETIQUETAS_ESTADO = {
   [ESTADOS_TRABAJO.CANCELADO]: 'Cancelada',
 };
 
-/** Partidas escritas: undefined si se deja vacío (las de la evaluación), null si no valen. */
-export function leerPartidas(texto) {
+/**
+ * Partidas escritas: undefined si se deja vacío (las de la evaluación), null si no valen.
+ *
+ * @param {string} texto
+ * @param {number | null} [maximo] partidas_maximas del servidor; sin él, solo se pide ≥ 1 y
+ *   el servidor comprueba el resto.
+ * @returns {number | null | undefined}
+ */
+export function leerPartidas(texto, maximo = null) {
   const limpio = String(texto).trim();
   if (!limpio) {
     return undefined;
   }
   const valor = Number(limpio);
-  return /^\d+$/.test(limpio) && valor >= 1 && valor <= MAXIMO_PARTIDAS ? valor : null;
+  return /^\d+$/.test(limpio) && valor >= 1 && (maximo === null || valor <= maximo) ? valor : null;
 }
 
 /** Fecha corta de un trabajo (segundos desde 1970). */
@@ -51,9 +59,10 @@ function fecha(segundos) {
  * @param {string} props.entorno Clave del entorno.
  * @param {import('../api/comparar.js').ApiComparar} props.api
  * @param {(ocupado: boolean) => void} [props.alCambiarOcupado] Avisa si hay una en marcha.
+ * @param {number} [props.visita] Al cambiar (se vuelve a la pestaña), refresca las listas.
  * @returns {JSX.Element}
  */
-export default function PanelComparar({ entorno, api, alCambiarOcupado }) {
+export default function PanelComparar({ entorno, api, alCambiarOcupado, visita = 0 }) {
   const id = useId();
   const { nombre } = buscarEntorno(entorno);
   const comp = useComparacion(api);
@@ -61,10 +70,16 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado }) {
   const ocupado = FASES_COMPARACION_OCUPADAS.has(fase);
 
   const modelos = useCarga(() => api.modelos(entorno), entorno);
+  // Sin configuración se puede comparar igual: el servidor comprueba el máximo.
+  const configuracion = useCarga(() => api.configuracion(entorno), entorno);
   // La lista se vuelve a pedir al empezar o terminar una comparación, y si la que se
   // intenta ver ya no existe en el servidor.
   const anteriores = useCarga(() => api.comparaciones(entorno),
     `${entorno}:${trabajo?.id ?? ''}:${fase === FASES_COMPARACION.TERMINADA}:${fase === FASES_COMPARACION.INEXISTENTE}`);
+  useAlVolver(visita, () => {
+    modelos.recargar();
+    anteriores.recargar();
+  });
   const [elegidos, setElegidos] = useState(new Set());
   const [aleatorio, setAleatorio] = useState(true);
   const [partidas, setPartidas] = useState('');
@@ -86,9 +101,10 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado }) {
   const comparables = (modelos.datos ?? []).filter((m) => TIPOS_MODELO.includes(m.tipo));
   const nombreDe = (clave) => (clave === ALEATORIO ? 'Aleatorio' : porId.get(clave)?.nombre ?? clave);
 
-  const valorPartidas = leerPartidas(partidas);
+  const maximo = configuracion.datos?.partidas_maximas ?? null;
+  const valorPartidas = leerPartidas(partidas, maximo);
   const errorPartidas = valorPartidas === null
-    ? `Escribe un número entero de partidas entre 1 y ${MAXIMO_PARTIDAS}, o déjalo vacío.` : null;
+    ? `Escribe un número entero de partidas entre 1 y ${maximo ?? 'el máximo del servidor'}, o déjalo vacío.` : null;
   // Ids en el orden de la biblioteca, para que la tabla salga igual cada vez; solo los que
   // siguen en ella y son válidos (la lista se puede actualizar después de elegir).
   const ids = comparables.filter((m) => m.valido && elegidos.has(m.id)).map((m) => m.id);
@@ -141,7 +157,7 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado }) {
 
           <label className="campo campo-corto" htmlFor={`${id}-partidas`}>
             <span>Partidas por modelo</span>
-            <input id={`${id}-partidas`} type="number" inputMode="numeric" min="1" max={MAXIMO_PARTIDAS}
+            <input id={`${id}-partidas`} type="number" inputMode="numeric" min="1" max={maximo ?? undefined}
               placeholder="Las de la evaluación de la E1" value={partidas}
               aria-invalid={intentado && Boolean(errorPartidas)} aria-describedby={`${id}-ayuda-partidas`}
               onChange={(e) => setPartidas(e.target.value)} />

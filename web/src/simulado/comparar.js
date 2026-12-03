@@ -10,12 +10,13 @@
  * modelo); las partidas, la semilla y el determinismo por defecto son los de configs/.
  */
 
-import { ALEATORIO, MAXIMO_PARTIDAS, comparacionesDe } from '../api/comparar.js';
+import { ALEATORIO, comparacionesDe } from '../api/comparar.js';
 import { ErrorApi } from '../api/http.js';
 import { ENTORNOS } from '../entornos.js';
 import { crearAlmacen } from './almacen.js';
 import { modelosSimulados } from './biblioteca.js';
 import { crearAleatorio, crearSimulacion } from './entornos.js';
+import { configuracionSimulada } from './laboratorio.js';
 import EVALUACION from './evaluacion.json';
 import PERFILES from './perfiles.json';
 import { crearServidorTrabajosSimulado } from './trabajos.js';
@@ -62,6 +63,11 @@ export function crearApiCompararSimulada({ almacen = crearAlmacen(), servidor = 
       return Promise.resolve(JSON.parse(JSON.stringify(modelos(entorno))));
     },
 
+    configuracion(entorno) {
+      return ENTORNOS.some((e) => e.id === entorno) ? Promise.resolve(configuracionSimulada(entorno))
+        : rechazar(422, `Entorno desconocido: ${entorno}`);
+    },
+
     comparaciones: (entorno) => Promise.resolve(comparacionesDe(servidor.listar({ tipo: 'comparacion' }), entorno)),
 
     crear({ entorno, modelos: ids, aleatorio = false, partidas, vista = false } = {}) {
@@ -77,8 +83,9 @@ export function crearApiCompararSimulada({ almacen = crearAlmacen(), servidor = 
       if (ids.length + Number(aleatorio) < 2) {
         return rechazar(422, 'Hacen falta al menos dos modelos para comparar');
       }
-      if (partidas !== undefined && (!Number.isInteger(partidas) || partidas < 1 || partidas > MAXIMO_PARTIDAS)) {
-        return rechazar(422, `Las partidas deben ser un entero entre 1 y ${MAXIMO_PARTIDAS}`);
+      const { partidas_maximas: maximo } = configuracionSimulada(entorno);
+      if (partidas !== undefined && (!Number.isInteger(partidas) || partidas < 1 || partidas > maximo)) {
+        return rechazar(422, `Las partidas deben ser un entero entre 1 y ${maximo}`);
       }
       const disponibles = new Map(modelos(entorno).map((m) => [m.id, m]));
       const ajenos = ids.filter((id) => !disponibles.get(id)?.valido);

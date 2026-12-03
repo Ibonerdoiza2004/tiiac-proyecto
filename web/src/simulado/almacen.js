@@ -51,6 +51,7 @@ export function partidasCongeladas(entorno) {
  * @property {object[]} demostraciones Conjuntos y subconjuntos, con su entorno, origen,
  *   fecha y las partidas (detallePartidas en un conjunto; conjunto e ids en un subconjunto).
  * @property {object[]} modelos
+ * @property {object[]} cortados
  * @property {(prefijo: string) => string} nuevoId
  */
 
@@ -78,6 +79,9 @@ export function crearAlmacen() {
       };
     }),
     modelos: [],
+    // Entrenamientos cortados (EntrenamientoCortadoApi): el simulado no corta ninguno solo;
+    // los tests los añaden aquí.
+    cortados: [],
     nuevoId(prefijo) {
       contador += 1;
       return `${prefijo}-${contador}`;

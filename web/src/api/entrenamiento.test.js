@@ -1,114 +1,68 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { MENSAJES_ENTRENAMIENTO, METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA,
-  crearApiEntrenamiento, repartirMensajeEntrenamiento } from './entrenamiento.js';
+import { CLAVES_POSICION, METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA, crearApiEntrenamiento } from './entrenamiento.js';
 
 function dobles() {
-  const http = { obtener: vi.fn().mockResolvedValue([]), enviar: vi.fn().mockResolvedValue({ id: 'e1' }) };
-  const conexion = { enviar: vi.fn().mockReturnValue(true), cerrar: vi.fn() };
-  const conectar = vi.fn().mockReturnValue(conexion);
-  return { http, conexion, conectar, api: crearApiEntrenamiento({ http, conectar }) };
+  const http = { obtener: vi.fn().mockResolvedValue([]), enviar: vi.fn().mockResolvedValue({ id: 'e1' }),
+    borrar: vi.fn().mockResolvedValue(null) };
+  const trabajos = { seguir: vi.fn().mockReturnValue('conexion') };
+  return { http, trabajos, api: crearApiEntrenamiento({ http, trabajos }) };
 }
 
+describe('constantes', () => {
+  it('métodos, los que admiten vista y los que usan datos', () => {
+    expect(Object.values(METODOS)).toEqual(['experto', 'bc', 'gail']);
+    expect([...METODOS_CON_VISTA]).toEqual(['experto', 'gail']);
+    expect([...METODOS_CON_DATOS]).toEqual(['bc', 'gail']);
+    expect([...CLAVES_POSICION]).toEqual(['paso', 'iteracion', 'epoca']);
+  });
+});
+
 describe('crearApiEntrenamiento', () => {
-  it('usa las rutas HTTP del contrato y pasa la señal de cancelación', async () => {
+  it('usa las rutas HTTP de la API y pasa la señal de cancelación', async () => {
     const { http, api } = dobles();
     const senal = new AbortController().signal;
     await api.ajustes('cartpole', 'gail', { senal });
     await api.demostraciones('mountain car');
-    await api.crear({ entorno: 'cartpole', metodo: 'bc' }, { senal });
+    await api.partidas('d/1');
+    await api.cortados('acrobot');
     expect(http.obtener.mock.calls).toEqual([
       ['/laboratorio/cartpole/ajustes/gail', { senal }],
       ['/biblioteca/demostraciones', { parametros: { entorno: 'mountain car' }, senal: undefined }],
+      ['/biblioteca/d%2F1/partidas'],
+      ['/entrenamientos/cortados', { parametros: { entorno: 'acrobot' } }],
     ]);
-    expect(http.enviar).toHaveBeenCalledWith('/entrenamientos', { entorno: 'cartpole', metodo: 'bc' }, { senal });
   });
 
-  it('codifica los identificadores en las rutas', async () => {
-    const { http, conectar, api } = dobles();
-    await api.ajustes('a/b', 'c?d');
-    api.conectar('e/1', {});
-    expect(http.obtener.mock.calls[0][0]).toBe('/laboratorio/a%2Fb/ajustes/c%3Fd');
-    expect(conectar.mock.calls[0][0]).toBe('/entrenamientos/e%2F1');
+  it('crea con POST /entrenamientos y reanuda un cortado', async () => {
+    const { http, api } = dobles();
+    const senal = new AbortController().signal;
+    expect(await api.crear({ entorno: 'cartpole', metodo: 'bc' }, { senal })).toEqual({ id: 'e1' });
+    await api.reanudar('c?1', { vista: true }, { senal });
+    await api.reanudar('c2');
+    expect(http.enviar.mock.calls).toEqual([
+      ['/entrenamientos', { entorno: 'cartpole', metodo: 'bc' }, { senal }],
+      ['/entrenamientos/cortados/c%3F1/reanudar', { vista: true }, { senal }],
+      ['/entrenamientos/cortados/c2/reanudar', {}, { senal: undefined }],
+    ]);
   });
 
-  it('envía las órdenes por el WebSocket', () => {
-    const { conexion, api } = dobles();
-    const entreno = api.conectar('e1', {});
-    expect(entreno.pausar()).toBe(true);
-    entreno.reanudar();
-    entreno.cambiarVista(1);
-    entreno.cambiarVista(false);
-    entreno.finalizar();
-    entreno.cerrar();
-    expect(conexion.enviar.mock.calls.map(([m]) => m)).toEqual([
-      { tipo: 'pausar' }, { tipo: 'reanudar' }, { tipo: 'vista', activa: true },
-      { tipo: 'vista', activa: false }, { tipo: 'finalizar' }]);
-    expect(conexion.cerrar).toHaveBeenCalledOnce();
+  it('descarta un cortado con DELETE y no devuelve nada', async () => {
+    const { http, api } = dobles();
+    expect(await api.descartarCortado('c/1')).toBeUndefined();
+    expect(http.borrar).toHaveBeenCalledWith('/entrenamientos/cortados/c%2F1');
   });
 
-  it('pasa imágenes, mensajes, errores y cambios de conexión a los callbacks', () => {
-    const { conectar, api } = dobles();
-    const c = { alImagen: vi.fn(), alProgreso: vi.fn(), alError: vi.fn(), alCambiarEstado: vi.fn() };
-    api.conectar('e1', c);
-    const opciones = conectar.mock.calls[0][1];
-    const imagen = new Blob(['x']);
-    opciones.alImagen(imagen);
-    opciones.alMensaje({ tipo: 'progreso', paso: 3, medidas: { m: 1 } });
-    opciones.alError(new Error('red'));
-    opciones.alCambiarEstado('cerrada', { codigo: 4404, error: 'No existe' });
-    expect(c.alImagen).toHaveBeenCalledWith(imagen);
-    expect(c.alProgreso).toHaveBeenCalledWith({ paso: 3, medidas: { m: 1 } });
-    expect(c.alError.mock.calls[0][0].message).toBe('red');
-    expect(c.alCambiarEstado).toHaveBeenCalledWith('cerrada', { codigo: 4404, error: 'No existe' });
+  it('sigue el entrenamiento con el protocolo único de trabajos', () => {
+    const { trabajos, api } = dobles();
+    const callbacks = {};
+    expect(api.seguir('e1', callbacks)).toBe('conexion');
+    expect(trabajos.seguir).toHaveBeenCalledWith('e1', callbacks);
   });
 
-  it('funciona sin callbacks', () => {
-    const { conectar, api } = dobles();
-    api.conectar('e1');
-    const { alMensaje, alImagen, alError, alCambiarEstado } = conectar.mock.calls[0][1];
-    expect(() => {
-      alMensaje({ tipo: 'estado', estado: 'pausado' });
-      alImagen(new Blob(['x']));
-      alError(new Error('x'));
-      alCambiarEstado('cerrada');
-    }).not.toThrow();
-  });
-});
-
-describe('repartirMensajeEntrenamiento', () => {
-  const callbacks = () => ({ alProgreso: vi.fn(), alEstado: vi.fn(), alTerminar: vi.fn(), alError: vi.fn() });
-  const modelo = { nombre: 'gail_cartpole_1', incompleto: false };
-
-  it.each([
-    [{ tipo: MENSAJES_ENTRENAMIENTO.PROGRESO, paso: 4, medidas: { m: 2 } }, 'alProgreso', { paso: 4, medidas: { m: 2 } }],
-    [{ tipo: 'progreso', paso: 4 }, 'alProgreso', { paso: 4, medidas: {} }],
-    [{ tipo: 'estado', estado: 'pausado' }, 'alEstado', 'pausado'],
-    [{ tipo: 'terminado', modelo, resumen: { r: 1 } }, 'alTerminar', { modelo, resumen: { r: 1 } }],
-    [{ tipo: 'terminado', modelo }, 'alTerminar', { modelo, resumen: {} }],
-  ])('%j va a %s', (mensaje, destino, argumento) => {
-    const c = callbacks();
-    repartirMensajeEntrenamiento(mensaje, c);
-    expect(c[destino]).toHaveBeenCalledExactlyOnceWith(argumento);
-    expect(Object.entries(c).filter(([n, f]) => n !== destino && f.mock.calls.length)).toEqual([]);
-  });
-
-  it.each([
-    [{ tipo: 'error', mensaje: 'Sin memoria' }, 'Sin memoria'],
-    [{ tipo: 'error' }, 'Error del servidor'],
-    [{ tipo: 'otro' }, 'Mensaje desconocido del servidor: {"tipo":"otro"}'],
-    [null, 'Mensaje desconocido del servidor: null'],
-    ['x', 'Mensaje desconocido del servidor: "x"'],
-  ])('%j es un error', (mensaje, texto) => {
-    const c = callbacks();
-    repartirMensajeEntrenamiento(mensaje, c);
-    expect(c.alError.mock.calls[0][0].message).toBe(texto);
-  });
-});
-
-describe('métodos', () => {
-  it('BC no tiene vista y el experto no usa datos', () => {
-    expect([...METODOS_CON_VISTA].sort()).toEqual([METODOS.EXPERTO, METODOS.GAIL]);
-    expect([...METODOS_CON_DATOS].sort()).toEqual([METODOS.BC, METODOS.GAIL]);
+  it('deja pasar los errores del servidor', async () => {
+    const { http, api } = dobles();
+    http.enviar.mockRejectedValueOnce(new Error('422'));
+    await expect(api.crear({})).rejects.toThrow('422');
   });
 });

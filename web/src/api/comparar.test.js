@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ALEATORIO, MAXIMO_PARTIDAS, TIPOS_MODELO, comparacionesDe, crearApiComparar } from './comparar.js';
+import { ALEATORIO, TIPOS_MODELO, comparacionesDe, crearApiComparar } from './comparar.js';
 
 describe('constantes', () => {
   it('compara expertos, GAIL y BC, con el aleatorio aparte', () => {
     expect(TIPOS_MODELO).toEqual(['experto', 'gail', 'bc']);
     expect(ALEATORIO).toBe('aleatorio');
-    expect(MAXIMO_PARTIDAS).toBe(1000);
   });
 });
 
@@ -33,6 +32,12 @@ describe('crearApiComparar', () => {
     seguir: vi.fn().mockReturnValue('conexion') };
     return { http, trabajos, api: crearApiComparar({ http, trabajos }) };
   }
+
+  it('pide la configuración de juego del entorno (para el máximo de partidas)', async () => {
+    const { http, api } = dobles();
+    await api.configuracion('mountain car');
+    expect(http.obtener).toHaveBeenCalledWith('/laboratorio/mountain%20car');
+  });
 
   it('pide los modelos del entorno a la biblioteca real', async () => {
     const { http, api } = dobles();

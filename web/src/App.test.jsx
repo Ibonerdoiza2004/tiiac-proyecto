@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import App from './App.jsx';
 import { ENTORNOS } from './entornos.js';
-import { modelosIniciales } from './simulado/biblioteca.js';
+import { crearAlmacen } from './simulado/almacen.js';
+import { crearApiBibliotecaSimulada, modelosIniciales } from './simulado/biblioteca.js';
+import { crearApiCompararSimulada } from './simulado/comparar.js';
 import { crearApiLaboratorioSimulada } from './simulado/laboratorio.js';
 import { VISTAS } from './vistas.js';
 
@@ -141,6 +143,7 @@ describe('App', () => {
     const usuario = userEvent.setup();
     // Una comparación que se queda preparando: bloquea hasta que responda.
     const apiComparar = { modelos: async (entorno) => modelosIniciales(entorno), comparaciones: async () => [],
+      configuracion: async () => ({ partidas_maximas: 1000 }),
       crear: vi.fn(() => new Promise(() => {})), seguir: vi.fn() };
     render(<App apiLaboratorio={crearApiLaboratorioSimulada({ dibujar: dibujoFalso })} apiComparar={apiComparar} />);
     await usuario.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
@@ -161,6 +164,7 @@ describe('App', () => {
   it('la pestaña Comparar usa la API que recibe', async () => {
     const usuario = userEvent.setup();
     const apiComparar = { modelos: vi.fn(async () => []), comparaciones: vi.fn(async () => []), crear: vi.fn(),
+      configuracion: vi.fn(async () => ({ partidas_maximas: 1000 })),
       seguir: vi.fn() };
     render(<App vistaInicial="comparar" entornoInicial="acrobot" apiComparar={apiComparar} />);
     expect(await screen.findByText(/No hay modelos de este entorno/)).toBeInTheDocument();
@@ -178,5 +182,23 @@ describe('App', () => {
     expect(apiBiblioteca.modelos).toHaveBeenCalledWith('mountaincar');
     await usuario.selectOptions(selector(), 'halfcheetah');
     await waitFor(() => expect(apiBiblioteca.demostraciones).toHaveBeenLastCalledWith('halfcheetah'));
+  });
+
+  it('al volver a Comparar y a la Biblioteca se ven los modelos nuevos sin pulsar «Actualizar»', async () => {
+    const usuario = userEvent.setup();
+    const almacen = crearAlmacen();
+    render(<App vistaInicial="comparar" apiComparar={crearApiCompararSimulada({ almacen })}
+      apiBiblioteca={crearApiBibliotecaSimulada({ almacen })} />);
+    await screen.findByRole('checkbox', { name: /Experto congelado/ });
+    await usuario.click(pestana('Biblioteca'));
+    await screen.findByRole('button', { name: 'BC · 10 partidas' });
+    await usuario.click(pestana('Laboratorio'));
+    // Como si acabara un entrenamiento en el Laboratorio.
+    almacen.modelos.push({ id: 'nuevo', nombre: 'Recién entrenado', entorno: 'cartpole', metodo: 'gail',
+      incompleto: false, resumen: { unidad: 'iteraciones', paso: 20 } });
+    await usuario.click(pestana('Comparar'));
+    expect(await screen.findByRole('checkbox', { name: /Recién entrenado/ })).toBeInTheDocument();
+    await usuario.click(pestana('Biblioteca'));
+    expect(await screen.findByRole('button', { name: 'Recién entrenado' })).toBeInTheDocument();
   });
 });

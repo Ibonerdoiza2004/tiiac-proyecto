@@ -6,7 +6,7 @@ const FUENTES = { experto: 'experto', humano: 'jugadas a mano', combinado: 'comb
 
 /**
  * Lista de conjuntos y subconjuntos de demostraciones del entorno para elegir con qué
- * datos entrenar BC o GAIL.
+ * datos entrenar BC o GAIL. Los que no son válidos salen desactivados con el motivo.
  *
  * @param {object} props
  * @param {import('../api/entrenamiento.js').Demostracion[] | null} props.lista null mientras carga.
@@ -33,14 +33,18 @@ export default function SelectorDatos({ lista, error, elegidos, alCambiar, alAct
         <ul className="datos-lista">
           {lista.map((d) => (
             <li key={d.id}>
-              <label>
-                <input type="checkbox" checked={elegidos.has(d.id)}
+              <label title={d.valido === false ? d.motivo ?? undefined : undefined}>
+                <input type="checkbox" checked={elegidos.has(d.id)} disabled={d.valido === false}
                   onChange={(e) => alCambiar(d.id, e.target.checked)} />
                 <span>{d.nombre}</span>
                 <span className="apagado">
-                  {d.tipo} · {contar(d.partidas, 'partida', 'partidas')}
-                  {d.pares === null || d.pares === undefined ? '' : ` · ${contar(d.pares, 'par', 'pares')}`}
-                  {' · '}{FUENTES[d.fuente] ?? d.fuente}
+                  {d.valido === false ? `no válido: ${d.motivo ?? 'sin motivo'}` : (
+                    <>
+                      {d.tipo} · {contar(d.partidas, 'partida', 'partidas')}
+                      {d.pares === null || d.pares === undefined ? '' : ` · ${contar(d.pares, 'par', 'pares')}`}
+                      {' · '}{FUENTES[d.fuente] ?? d.fuente}
+                    </>
+                  )}
                 </span>
               </label>
             </li>

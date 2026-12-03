@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// Con el backend simulado (VITE_API sin definir): los retornos son inventados, pero las
+// Con el backend simulado (VITE_API=simulado): los retornos son inventados, pero las
 // partidas y la semilla por defecto son las de configs/ y el recorrido de la interfaz es
 // el real, con el mismo protocolo de trabajos que la API.
 
@@ -61,12 +61,12 @@ test('lo entrenado en el Laboratorio aparece para comparar', async ({ page }) =>
   await explorar.getByRole('button', { name: 'Entrenar experto' }).click();
   await explorar.getByRole('button', { name: 'Entrenar Experto (TRPO)' }).click();
   await explorar.getByRole('button', { name: 'Finalizar' }).click();
-  await expect(explorar.getByText(/Modelo guardado en la biblioteca: «experto_cartpole_1»/)).toBeVisible();
+  await expect(explorar.getByText(/Modelo guardado en la biblioteca: «Experto · CartPole/)).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Comparar' }).click();
   const comparar = region(page);
   await comparar.getByRole('button', { name: 'Actualizar la biblioteca' }).click();
-  await expect(comparar.getByRole('checkbox', { name: /experto_cartpole_1.*del dashboard/ })).toBeEnabled();
+  await expect(comparar.getByRole('checkbox', { name: /Experto · CartPole.*del dashboard/ })).toBeEnabled();
 });
 
 test('no deja comparar un solo modelo ni partidas que no valen', async ({ page }) => {

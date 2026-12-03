@@ -1,12 +1,16 @@
 import { useEffect, useId, useState } from 'react';
 
 import { METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA } from '../api/entrenamiento.js';
+import { ESTADOS_TRABAJO } from '../api/trabajos.js';
+import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
-import { duracionEditada, valoresIniciales, validarAjustes } from './ajustes.js';
+import { duracionDeAjustes, duracionEditada, valoresIniciales, validarAjustes } from './ajustes.js';
 import Curvas from './Curvas.jsx';
 import { formatearNumero } from './curvas.js';
+import ElegirCantidad, { leerCantidad } from './ElegirCantidad.jsx';
+import EntrenamientosCortados from './EntrenamientosCortados.jsx';
 import FormularioAjustes from './FormularioAjustes.jsx';
 import SelectorDatos from './SelectorDatos.jsx';
 import useEntrenamiento, { FASES_ENTRENO, FASES_ENTRENO_OCUPADAS } from './useEntrenamiento.js';
@@ -23,25 +27,29 @@ const UNIDADES = { pasos: 'pasos', epocas: 'épocas', iteraciones: 'iteraciones'
  * @param {import('../api/entrenamiento.js').ApiEntrenamiento} props.api
  * @param {string[]} props.metodos Métodos que se pueden elegir (el primero, por defecto).
  * @param {(ocupado: boolean) => void} [props.alCambiarOcupado] Avisa si hay uno en marcha.
+ * @param {number} [props.visita] Al cambiar (se vuelve a la pestaña), refresca las listas.
  * @returns {JSX.Element}
  */
-export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcupado }) {
+export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcupado, visita = 0 }) {
   const id = useId();
   const { nombre } = buscarEntorno(entorno);
   const entreno = useEntrenamiento(api);
-  const { fase } = entreno;
+  const { fase, trabajo } = entreno;
   const ocupado = FASES_ENTRENO_OCUPADAS.has(fase);
   const [metodo, setMetodo] = useState(metodos[0]);
   const conDatos = METODOS_CON_DATOS.has(metodo);
-  const conVista = METODOS_CON_VISTA.has(metodo);
 
   const esquema = useCarga(() => api.ajustes(entorno, metodo), `${entorno}:${metodo}`);
   const lista = useCarga(conDatos ? () => api.demostraciones(entorno) : null, `${entorno}:${conDatos}`);
+  useAlVolver(visita, lista.recargar);
   const [valores, setValores] = useState({});
   const [elegidos, setElegidos] = useState(new Set());
+  const [cantidad, setCantidad] = useState('');
+  const [maximoCantidad, setMaximoCantidad] = useState(null);
   const [vistaInicial, setVistaInicial] = useState(false);
   const [wandb, setWandb] = useState(false);
   const [intentado, setIntentado] = useState(false);
+  const [confirmarCancelar, setConfirmarCancelar] = useState(false);
 
   useEffect(() => {
     setValores(esquema.datos ? valoresIniciales(esquema.datos) : {});
@@ -49,33 +57,65 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
   }, [esquema.datos]);
 
   useEffect(() => {
+    setElegidos(new Set());
+    setCantidad('');
+    setMaximoCantidad(null);
+  }, [entorno]);
+
+  useEffect(() => {
     alCambiarOcupado?.(ocupado);
   }, [alCambiarOcupado, ocupado]);
 
+  useEffect(() => {
+    setConfirmarCancelar(false);
+  }, [fase]);
+
+  // El método del que se ve el progreso: el del trabajo (puede ser un cortado de otro).
+  const metodoTrabajo = trabajo?.argumentos?.metodo ?? metodo;
+  const conVista = METODOS_CON_VISTA.has(metodoTrabajo);
   const revision = esquema.datos ? validarAjustes(esquema.datos, valores) : null;
+  const elegidosLista = (lista.datos ?? []).filter((d) => elegidos.has(d.id));
   const avisoDatos = conDatos && elegidos.size === 0 ? 'Elige al menos un conjunto de demostraciones.' : null;
+  const errorCantidad = (maximo) => (intentado && conDatos && leerCantidad(cantidad, maximo) === null
+    ? `Escribe un número entero de partidas entre 1 y ${maximo ?? 'las de train'}, o déjalo vacío.` : null);
+  const totalFormulario = esquema.datos ? duracionEditada(esquema.datos, valores) : null;
+  const unidadFormulario = UNIDADES[esquema.datos?.duracion.unidad] ?? '';
 
   const iniciar = () => {
     setIntentado(true);
-    if (!revision?.valido || avisoDatos) {
+    const valorCantidad = leerCantidad(cantidad, maximoCantidad);
+    if (!revision?.valido || avisoDatos || (conDatos && valorCantidad === null)) {
       return;
     }
     entreno.iniciar({
       entorno, metodo, ajustes: revision.ajustes,
-      ...(conDatos ? { datos: [...elegidos] } : {}),
-      vista: conVista && vistaInicial, wandb,
-    });
+      ...(conDatos ? { datos: [...elegidos], ...(valorCantidad ? { cantidad: valorCantidad } : {}) } : {}),
+      vista: METODOS_CON_VISTA.has(metodo) && vistaInicial, wandb,
+    }, { duracion: totalFormulario ? { total: totalFormulario, unidad: esquema.datos.duracion.unidad } : null });
   };
 
-  // En el formulario, con lo que se haya editado; entrenando, la que confirmó el servidor.
-  const total = entreno.entreno?.duracion.total
-    ?? (esquema.datos ? duracionEditada(esquema.datos, valores) : undefined);
-  const unidad = UNIDADES[entreno.entreno?.duracion.unidad ?? esquema.datos?.duracion.unidad] ?? '';
+  const reanudar = (cortado) => {
+    // La duración sale del esquema cargado: solo se sabe si es del método del formulario.
+    const total = cortado.metodo === metodo && esquema.datos
+      ? duracionDeAjustes(esquema.datos, cortado.argumentos?.ajustes) : null;
+    entreno.reanudarCortado(cortado.id, {}, {
+      duracion: total ? { total, unidad: esquema.datos.duracion.unidad } : null });
+  };
+
+  const duracion = entreno.duracion;
+  const total = duracion?.total ?? null;
+  const unidad = UNIDADES[duracion?.unidad ?? (metodoTrabajo === metodo ? esquema.datos?.duracion.unidad : null)] ?? '';
   const porcentaje = total ? Math.min(100, Math.round((entreno.paso / total) * 100)) : 0;
   const etiqueta = { [FASES_ENTRENO.PREPARANDO]: 'Preparando…', [FASES_ENTRENO.TERMINANDO]: 'Terminando…',
-    [FASES_ENTRENO.TERMINADO]: 'Terminado' }[fase]
+    [FASES_ENTRENO.DESCONECTADO]: 'Sin conexión' }[fase]
+    ?? (fase === FASES_ENTRENO.TERMINADO
+      ? { [ESTADOS_TRABAJO.CANCELADO]: 'Cancelado', [ESTADOS_TRABAJO.FALLIDO]: 'Falló' }[entreno.estado] ?? 'Terminado'
+      : null)
     ?? (entreno.pendiente === 'pausar' ? 'Pausando…' : entreno.pendiente === 'reanudar' ? 'Reanudando…'
-      : entreno.pausado ? 'Pausado' : 'Entrenando');
+      : entreno.estado === ESTADOS_TRABAJO.EN_COLA ? 'En cola: esperando un hueco libre'
+        : entreno.pausado ? 'Pausado' : 'Entrenando');
+  const enMarcha = fase === FASES_ENTRENO.ENTRENANDO && entreno.estado !== ESTADOS_TRABAJO.EN_COLA;
+  const cerrado = fase === FASES_ENTRENO.TERMINADO || fase === FASES_ENTRENO.DESCONECTADO;
 
   return (
     <div className="entrenamiento">
@@ -89,87 +129,100 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
       ) : null}
 
       {fase === FASES_ENTRENO.INACTIVO ? (
-        <form aria-label={`Entrenar ${NOMBRES[metodo]}`} noValidate onSubmit={(e) => {
-          e.preventDefault();
-          iniciar();
-        }}>
-          {conDatos ? (
-            <SelectorDatos lista={lista.datos} error={lista.error} elegidos={elegidos}
-              aviso={intentado ? avisoDatos : null} alActualizar={lista.recargar}
-              alCambiar={(clave, elegido) => setElegidos((anteriores) => {
-                const nuevos = new Set(anteriores);
-                if (elegido) {
-                  nuevos.add(clave);
-                } else {
-                  nuevos.delete(clave);
-                }
-                return nuevos;
-              })} />
-          ) : null}
+        <>
+          <EntrenamientosCortados api={api} entorno={entorno} metodos={metodos} version={`${fase}:${visita}`}
+            bloqueado={ocupado} alReanudar={reanudar} />
+          <form aria-label={`Entrenar ${NOMBRES[metodo]}`} noValidate onSubmit={(e) => {
+            e.preventDefault();
+            iniciar();
+          }}>
+            {conDatos ? (
+              <>
+                <SelectorDatos lista={lista.datos} error={lista.error} elegidos={elegidos}
+                  aviso={intentado ? avisoDatos : null} alActualizar={lista.recargar}
+                  alCambiar={(clave, elegido) => setElegidos((anteriores) => {
+                    const nuevos = new Set(anteriores);
+                    if (elegido) {
+                      nuevos.add(clave);
+                    } else {
+                      nuevos.delete(clave);
+                    }
+                    return nuevos;
+                  })} />
+                {elegidosLista.length ? (
+                  <ElegirCantidad api={api} elegidos={elegidosLista} valor={cantidad} alCambiar={setCantidad}
+                    error={errorCantidad} alCambiarMaximo={setMaximoCantidad} />
+                ) : null}
+              </>
+            ) : null}
 
-          <h3 className="ajustes-titulo">Hiperparámetros de {nombre}</h3>
-          {esquema.error ? (
-            <div className="error" role="alert">
-              No se pudieron cargar los valores del perfil ({esquema.error}).{' '}
-              <button type="button" onClick={esquema.recargar}>Reintentar</button>
-            </div>
-          ) : null}
-          {!esquema.datos && !esquema.error ? <p className="nota">Cargando los valores del perfil…</p> : null}
-          {esquema.datos ? (
-            <>
-              <p className="nota">
-                Valores del perfil de {nombre}; cambia los que quieras.
-                {total ? ` Dura ${formatearNumero(total)} ${unidad}.` : ''}
-              </p>
-              <FormularioAjustes key={esquema.datos.metodo} esquema={esquema.datos} valores={valores}
-                errores={intentado ? revision.errores : {}}
-                alCambiar={(clave, valor) => setValores((anteriores) => ({ ...anteriores, [clave]: valor }))} />
-              <div className="ajustes-pie">
-                <span className="apagado">
-                  {revision.cambiados ? `${revision.cambiados} cambiados respecto al perfil` : 'Sin cambios respecto al perfil'}
-                </span>
-                <button type="button" disabled={!revision.cambiados && revision.valido}
-                  onClick={() => setValores(valoresIniciales(esquema.datos))}>Restablecer valores del perfil</button>
+            <h3 className="ajustes-titulo">Hiperparámetros de {nombre}</h3>
+            {esquema.error ? (
+              <div className="error" role="alert">
+                No se pudieron cargar los valores del perfil ({esquema.error}).{' '}
+                <button type="button" onClick={esquema.recargar}>Reintentar</button>
               </div>
-              {intentado && !revision.valido ? (
-                <p className="error" role="alert">Hay valores que no son válidos: revisa los marcados.</p>
-              ) : null}
-            </>
-          ) : null}
+            ) : null}
+            {!esquema.datos && !esquema.error ? <p className="nota">Cargando los valores del perfil…</p> : null}
+            {esquema.datos ? (
+              <>
+                <p className="nota">
+                  Valores del perfil de {nombre}; cambia los que quieras.
+                  {totalFormulario ? ` Dura ${formatearNumero(totalFormulario)} ${unidadFormulario}.` : ''}
+                </p>
+                <FormularioAjustes key={esquema.datos.metodo} esquema={esquema.datos} valores={valores}
+                  errores={intentado ? revision.errores : {}}
+                  alCambiar={(clave, valor) => setValores((anteriores) => ({ ...anteriores, [clave]: valor }))} />
+                <div className="ajustes-pie">
+                  <span className="apagado">
+                    {revision.cambiados ? `${revision.cambiados} cambiados respecto al perfil` : 'Sin cambios respecto al perfil'}
+                  </span>
+                  <button type="button" disabled={!revision.cambiados && revision.valido}
+                    onClick={() => setValores(valoresIniciales(esquema.datos))}>Restablecer valores del perfil</button>
+                </div>
+                {intentado && !revision.valido ? (
+                  <p className="error" role="alert">Hay valores que no son válidos: revisa los marcados.</p>
+                ) : null}
+              </>
+            ) : null}
 
-          {conVista ? (
-            <label className="casilla" htmlFor={`${id}-vista`}>
-              <input id={`${id}-vista`} type="checkbox" checked={vistaInicial}
-                onChange={(e) => setVistaInicial(e.target.checked)} />
-              Ver las partidas mientras entrena (más lento; se puede cambiar en marcha)
+            {METODOS_CON_VISTA.has(metodo) ? (
+              <label className="casilla" htmlFor={`${id}-vista`}>
+                <input id={`${id}-vista`} type="checkbox" checked={vistaInicial}
+                  onChange={(e) => setVistaInicial(e.target.checked)} />
+                Ver las partidas mientras entrena (más lento; se puede cambiar en marcha)
+              </label>
+            ) : null}
+            <label className="casilla" htmlFor={`${id}-wandb`}>
+              <input id={`${id}-wandb`} type="checkbox" checked={wandb} onChange={(e) => setWandb(e.target.checked)} />
+              Registrar en W&amp;B
             </label>
-          ) : null}
-          <label className="casilla" htmlFor={`${id}-wandb`}>
-            <input id={`${id}-wandb`} type="checkbox" checked={wandb} onChange={(e) => setWandb(e.target.checked)} />
-            Registrar en W&amp;B
-          </label>
-          <div className="controles">
-            <button type="submit" className="primario" disabled={!esquema.datos}>
-              Entrenar {NOMBRES[metodo]}
-            </button>
-          </div>
-        </form>
+            <div className="controles">
+              <button type="submit" className="primario" disabled={!esquema.datos}>
+                Entrenar {NOMBRES[metodo]}
+              </button>
+            </div>
+          </form>
+        </>
       ) : (
         <>
           <div className="progreso-cabecera">
-            <span>{NOMBRES[entreno.entreno?.metodo ?? metodo]}</span>
+            <span>{trabajo?.argumentos?.nombre ?? NOMBRES[metodoTrabajo]}</span>
             <span role="status">{etiqueta}</span>
           </div>
           <div className="barra" role="progressbar" aria-label="Progreso del entrenamiento"
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcentaje}>
             <div style={{ width: `${porcentaje}%` }} />
           </div>
-          <p className="nota">{formatearNumero(entreno.paso)} / {formatearNumero(total)} {unidad} · {porcentaje} %</p>
+          <p className="nota">
+            {formatearNumero(entreno.paso)}{total ? ` / ${formatearNumero(total)}` : ''} {unidad}
+            {total ? ` · ${porcentaje} %` : ''}
+          </p>
 
-          {conVista && fase !== FASES_ENTRENO.TERMINADO && fase !== FASES_ENTRENO.PREPARANDO ? (
+          {conVista && !cerrado && fase !== FASES_ENTRENO.PREPARANDO ? (
             <label className="casilla" htmlFor={`${id}-vista-viva`}>
               <input id={`${id}-vista-viva`} type="checkbox" checked={entreno.vista}
-                disabled={fase !== FASES_ENTRENO.ENTRENANDO} onChange={(e) => entreno.cambiarVista(e.target.checked)} />
+                disabled={!enMarcha} onChange={(e) => entreno.cambiarVista(e.target.checked)} />
               Ver las partidas del entrenamiento
             </label>
           ) : null}
@@ -179,7 +232,7 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
 
           <Curvas series={entreno.series} unidad={unidad} />
 
-          {fase === FASES_ENTRENO.TERMINADO ? (
+          {cerrado ? (
             <>
               {entreno.resultado ? (
                 <p className="aviso-exito" role="status">
@@ -188,21 +241,40 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
                 </p>
               ) : null}
               <div className="controles">
+                {fase === FASES_ENTRENO.DESCONECTADO ? (
+                  <button type="button" onClick={entreno.reconectar}>Reconectar</button>
+                ) : null}
                 <button type="button" className="primario" onClick={entreno.nuevo}>Nuevo entrenamiento</button>
               </div>
             </>
           ) : (
-            <div className="controles">
-              {entreno.pausado ? (
-                <button type="button" onClick={entreno.reanudar}
-                  disabled={fase !== FASES_ENTRENO.ENTRENANDO || Boolean(entreno.pendiente)}>Reanudar</button>
-              ) : (
-                <button type="button" onClick={entreno.pausar}
-                  disabled={fase !== FASES_ENTRENO.ENTRENANDO || Boolean(entreno.pendiente)}>Pausar</button>
-              )}
-              <button type="button" className="primario" onClick={entreno.finalizar}
-                disabled={fase !== FASES_ENTRENO.ENTRENANDO}>Finalizar</button>
-            </div>
+            <>
+              <div className="controles">
+                {entreno.pausado ? (
+                  <button type="button" onClick={entreno.reanudar}
+                    disabled={fase !== FASES_ENTRENO.ENTRENANDO || Boolean(entreno.pendiente)}>Reanudar</button>
+                ) : (
+                  <button type="button" onClick={entreno.pausar}
+                    disabled={!enMarcha || Boolean(entreno.pendiente)}>Pausar</button>
+                )}
+                {confirmarCancelar ? (
+                  <>
+                    <button type="button" onClick={entreno.cancelar}>Sí, cancelar</button>
+                    <button type="button" onClick={() => setConfirmarCancelar(false)}>No</button>
+                  </>
+                ) : (
+                  <button type="button" disabled={fase !== FASES_ENTRENO.ENTRENANDO}
+                    onClick={() => setConfirmarCancelar(true)}>Cancelar</button>
+                )}
+                <button type="button" className="primario" onClick={entreno.finalizar}
+                  disabled={!enMarcha && !entreno.pausado}>Finalizar</button>
+              </div>
+              <p className="nota">
+                {confirmarCancelar
+                  ? '¿Seguro? Cancelar descarta lo entrenado y no se puede deshacer.'
+                  : 'Finalizar guarda lo entrenado hasta ahora (incompleto); cancelar lo descarta.'}
+              </p>
+            </>
           )}
         </>
       )}

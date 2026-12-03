@@ -1,26 +1,20 @@
 /**
- * Cliente de la pestaña Biblioteca.
+ * Cliente de la pestaña Biblioteca (src/app/rutas_biblioteca.py; los modelos, en
+ * src/app/contrato.py y en /docs).
  *
- * Usa lo que ya existe en la API (src/app/rutas_biblioteca.py):
- *
- * - GET /api/biblioteca/modelos?entorno=   expertos, BC y GAIL (ElementoBibliotecaApi).
- * - GET /api/biblioteca/demostraciones?entorno=   conjuntos y subconjuntos (DemostracionApi).
- * - GET /api/biblioteca/{id}   un elemento cualquiera con sus detalles; 404 si no existe.
- *
- * Lo que todavía no existe llega con biblioteca-api. Lo que espera esta interfaz,
- * pendiente de acordar con el backend:
- *
- * - GET /api/biblioteca/{id}/partidas   partidas de unas demostraciones (conjunto o
+ * - GET  /api/biblioteca/modelos?entorno=   expertos, BC y GAIL (ElementoBibliotecaApi).
+ * - GET  /api/biblioteca/demostraciones?entorno=   conjuntos y subconjuntos (DemostracionApi).
+ * - GET  /api/biblioteca/{id}   un elemento cualquiera con sus detalles; 404 si no existe.
+ * - GET  /api/biblioteca/{id}/partidas   partidas de unas demostraciones (conjunto o
  *   subconjunto), en orden de id_episodio: [{id_episodio, pasos, retorno, split,
- *   orden_train}]. split es 'train', 'validacion' o null si el conjunto no tiene splits
- *   (en un subconjunto, siempre null); orden_train, la posición de la partida en train
- *   (desde 0; BC y GAIL con N partidas usan las N primeras) o null. Sale de
- *   resumen_demostraciones, retornos_por_partida y los splits del conjunto.
+ *   orden_train}] (PartidaBibliotecaApi). split es 'train', 'validacion' o null si no hay
+ *   splits (en un subconjunto, siempre null); orden_train, la posición de la partida en
+ *   train (desde 0; BC y GAIL con N partidas usan las N primeras) o null. 404 si no existe;
+ *   422 si no son demostraciones o no son válidas.
  * - POST /api/biblioteca/subconjuntos {conjunto, partidas, nombre}   crea un subconjunto
  *   con esas partidas enteras (id_episodio, sin repetir) de un conjunto válido (no de otro
- *   subconjunto), con crear_subconjunto de src/data/seleccion.py; responde 201 con el
- *   elemento nuevo (ElementoBibliotecaApi) y 422 si algo no vale. nombre como
- *   NombreUsuario: de 1 a 100 caracteres, alguno visible.
+ *   subconjunto); 201 con el elemento nuevo (ElementoBibliotecaApi) y 422 si algo no vale.
+ *   nombre como NombreUsuario: de 1 a 100 caracteres, alguno visible.
  */
 
 import { crearClienteHttp } from './http.js';

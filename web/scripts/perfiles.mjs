@@ -1,7 +1,8 @@
 /**
  * Genera src/simulado/perfiles.json: los hiperparámetros de cada perfil de configs/, con su
  * tipo y de dónde sale cada valor, para que el backend simulado del Laboratorio los ofrezca
- * igual que lo hará el real (GET /api/laboratorio/{entorno}/ajustes/{metodo}).
+ * como el real (GET /api/laboratorio/{entorno}/ajustes/{metodo}, que los genera en
+ * src/app/ajustes.py con los textos de configs/dashboard.yaml).
  *
  * Así el frontend no escribe ningún hiperparámetro a mano: si cambia un perfil, se vuelve a
  * generar con `npm run perfiles` (un test falla mientras el JSON no esté al día).
@@ -11,8 +12,13 @@
  *
  * Genera también src/simulado/evaluacion.json: la evaluación de la E1 de cada entorno
  * (partidas, semilla y si es determinista), la que usa por defecto la comparación simulada;
- * y src/simulado/demostraciones.json: cuántas partidas de train y de validación tienen las
- * demostraciones congeladas de cada entorno, las que reparte la biblioteca simulada.
+ * src/simulado/demostraciones.json: cuántas partidas de train y de validación tienen las
+ * demostraciones congeladas de cada entorno y su semilla, las que usan la biblioteca y las
+ * sesiones simuladas; y src/simulado/laboratorio.json: la sección laboratorio de
+ * configs/dashboard.yaml (entornos que se juegan a mano, máximo de partidas y acción sin
+ * tecla).
+ *
+ * Solo lo usa el backend simulado (VITE_API=simulado): el real da todo esto por la API.
  */
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -26,6 +32,7 @@ const SIMULADO = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'sim
 const SALIDA = join(SIMULADO, 'perfiles.json');
 const SALIDA_EVALUACION = join(SIMULADO, 'evaluacion.json');
 const SALIDA_DEMOSTRACIONES = join(SIMULADO, 'demostraciones.json');
+const SALIDA_LABORATORIO = join(SIMULADO, 'laboratorio.json');
 
 /**
  * Valores admitidos de los campos de texto, por clave o por sección y clave (que manda).
@@ -173,11 +180,23 @@ export function generarEvaluacion(raiz = RAIZ) {
  * configs/ (sección demostraciones).
  *
  * @param {string} [raiz] Carpeta configs/.
- * @returns {Record<string, {partidas_train: number, partidas_validacion: number}>}
+ * @returns {Record<string, {partidas_train: number, partidas_validacion: number, semilla: number}>}
  */
 export function generarDemostraciones(raiz = RAIZ) {
-  return porEntorno(raiz, ({ demostraciones: { partidas_train: train, partidas_validacion: validacion } }) => ({
-    partidas_train: train.valor, partidas_validacion: validacion.valor }));
+  return porEntorno(raiz, ({ demostraciones: { partidas_train: train, partidas_validacion: validacion,
+    semilla } }) => ({ partidas_train: train.valor, partidas_validacion: validacion.valor, semilla: semilla.valor }));
+}
+
+/**
+ * Sección laboratorio de configs/dashboard.yaml.
+ *
+ * @param {string} [raiz] Carpeta configs/.
+ * @returns {{jugar_a_mano: string[], partidas_maximas: number, accion_sin_tecla: Record<string, number>}}
+ */
+export function generarLaboratorio(raiz = RAIZ) {
+  const { jugar_a_mano: aMano, partidas_maximas: maximas, accion_sin_tecla: sinTecla } = parseDocument(
+    readFileSync(join(raiz, 'dashboard.yaml'), 'utf-8')).toJS().laboratorio;
+  return { jugar_a_mano: aMano, partidas_maximas: maximas, accion_sin_tecla: sinTecla ?? {} };
 }
 
 /** Aplica extraer a la configuración resuelta (base y perfil) de cada entorno. */
@@ -198,5 +217,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(SALIDA, textoPerfiles(generarPerfiles()));
   writeFileSync(SALIDA_EVALUACION, textoPerfiles(generarEvaluacion()));
   writeFileSync(SALIDA_DEMOSTRACIONES, textoPerfiles(generarDemostraciones()));
-  console.log(`Escritos ${SALIDA}, ${SALIDA_EVALUACION} y ${SALIDA_DEMOSTRACIONES}`);
+  writeFileSync(SALIDA_LABORATORIO, textoPerfiles(generarLaboratorio()));
+  console.log(`Escritos ${SALIDA}, ${SALIDA_EVALUACION}, ${SALIDA_DEMOSTRACIONES} y ${SALIDA_LABORATORIO}`);
 }

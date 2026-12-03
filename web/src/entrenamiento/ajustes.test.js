@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { aFormulario, camposPorRuta, duracionEditada, hojasDeAjustes, idCampo, leerCampo, validarAjustes,
-  valoresIniciales } from './ajustes.js';
+import { aFormulario, camposPorRuta, duracionDeAjustes, duracionEditada, hojasDeAjustes, idCampo, leerCampo, validarAjustes, valoresIniciales } from './ajustes.js';
 
 const ENTERO = { clave: 'n', tipo: 'entero', min: 1, valor: 20 };
 const ENTERO_LIBRE = { clave: 'r', tipo: 'entero', valor: -90 };
@@ -154,5 +153,24 @@ describe('duracionEditada', () => {
 
   it('un esquema sin campo (backend anterior) da la del perfil', () => {
     expect(duracionEditada(esquema({ unidad: 'pasos', total: 120 }), { 'experto.pasos_totales': '7' })).toBe(120);
+  });
+});
+
+describe('duracionDeAjustes', () => {
+  const GAIL = { duracion: { unidad: 'iteraciones', total: 20, campo: 'gail.iteraciones' }, secciones: [
+    { clave: 'gail', campos: [{ clave: 'iteraciones', tipo: 'entero', valor: 20 }] }] };
+  const EXPERTO = { duracion: { unidad: 'pasos', total: 100_000, campo: 'experto.pasos_totales',
+    bloque: 'experto.trpo.pasos_por_iteracion' }, secciones: [
+    { clave: 'experto', campos: [{ clave: 'pasos_totales', tipo: 'entero', valor: 100_000 }] },
+    { clave: 'experto.trpo', campos: [{ clave: 'pasos_por_iteracion', tipo: 'entero', valor: 5000 }] }] };
+
+  it.each([
+    [GAIL, {}, 20], [GAIL, null, 20], [GAIL, { gail: { iteraciones: 200 } }, 200],
+    [GAIL, { gail: { iteraciones: 0 } }, null], [GAIL, { gail: { iteraciones: 'x' } }, null],
+    [EXPERTO, {}, 100_000], [EXPERTO, { experto: { pasos_totales: 12_000 } }, 15_000],
+    [EXPERTO, { experto: { trpo: { pasos_por_iteracion: 2048 }, pasos_totales: 25_000_000 } }, 25_001_984],
+    [{ duracion: { unidad: 'epocas', total: 7 }, secciones: [] }, { bc: { epocas_maximas: 3 } }, 7],
+  ])('%#: con %j da %j', (esquema, ajustes, total) => {
+    expect(duracionDeAjustes(esquema, ajustes)).toBe(total);
   });
 });

@@ -35,6 +35,15 @@ const CONTENIDO = { laboratorio: Laboratorio, comparar: Comparar, biblioteca: Bi
 export default function App({ vistaInicial = VISTA_INICIAL, entornoInicial = ENTORNO_INICIAL,
   apiLaboratorio, apiEntrenamiento, apiComparar, apiBiblioteca }) {
   const [vista, setVista] = useState(() => buscarVista(vistaInicial).id);
+  // Veces que se ha vuelto a cada pestaña: al volver, refresca sus listas (lo entrenado o
+  // guardado en otra pestaña aparece sin pulsar «Actualizar»).
+  const [visitas, setVisitas] = useState(() => Object.fromEntries(VISTAS.map(({ id }) => [id, 0])));
+  const cambiarVista = (nueva) => {
+    if (nueva !== vista) {
+      setVisitas((antes) => ({ ...antes, [nueva]: antes[nueva] + 1 }));
+    }
+    setVista(nueva);
+  };
   const [entorno, setEntorno] = useState(() => buscarEntorno(entornoInicial).id);
   const [apis] = useState(() => {
     const porDefecto = apiLaboratorio && apiEntrenamiento && apiComparar && apiBiblioteca ? null
@@ -53,7 +62,7 @@ export default function App({ vistaInicial = VISTA_INICIAL, entornoInicial = ENT
 
   return (
     <div className="dashboard">
-      <Cabecera vista={vista} alCambiarVista={setVista} />
+      <Cabecera vista={vista} alCambiarVista={cambiarVista} />
       <main className="principal">
         <div className="introduccion">
           <div>
@@ -68,7 +77,8 @@ export default function App({ vistaInicial = VISTA_INICIAL, entornoInicial = ENT
           return (
             <div key={id} hidden={id !== vista}>
               <Contenido entorno={entorno} api={apis.laboratorio} apiEntrenamiento={apis.entrenamiento}
-                apiComparar={apis.comparar} apiBiblioteca={apis.biblioteca} alCambiarOcupado={avisos[id]} />
+                apiComparar={apis.comparar} apiBiblioteca={apis.biblioteca} alCambiarOcupado={avisos[id]}
+                visita={visitas[id]} />
             </div>
           );
         })}

@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { OPCIONES, generarDemostraciones, generarEvaluacion, generarPerfiles, textoPerfiles }
-  from '../../scripts/perfiles.mjs';
+import { OPCIONES, generarDemostraciones, generarEvaluacion, generarLaboratorio, generarPerfiles,
+  textoPerfiles } from '../../scripts/perfiles.mjs';
 import { ENTORNOS } from '../entornos.js';
 import DEMOSTRACIONES from './demostraciones.json';
 import EVALUACION from './evaluacion.json';
+import LABORATORIO from './laboratorio.json';
 import PERFILES from './perfiles.json';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -119,12 +120,23 @@ describe('demostraciones.json', () => {
 
   it('da el reparto de las demostraciones congeladas de cada entorno', () => {
     // configs/entornos/*.yaml, sección demostraciones.
-    expect(DEMOSTRACIONES).toEqual({
-      acrobot: { partidas_train: 10, partidas_validacion: 5 },
-      cartpole: { partidas_train: 10, partidas_validacion: 5 },
-      halfcheetah: { partidas_train: 25, partidas_validacion: 5 },
-      mountaincar: { partidas_train: 10, partidas_validacion: 5 },
-      reacher: { partidas_train: 25, partidas_validacion: 5 },
-    });
+    expect(Object.fromEntries(Object.entries(DEMOSTRACIONES).map(([e, d]) => [e, [d.partidas_train,
+      d.partidas_validacion]]))).toEqual({ acrobot: [10, 5], cartpole: [10, 5], halfcheetah: [25, 5],
+      mountaincar: [10, 5], reacher: [25, 5] });
+    for (const { semilla } of Object.values(DEMOSTRACIONES)) {
+      expect(Number.isInteger(semilla) && semilla >= 0).toBe(true);
+    }
+  });
+});
+
+describe('laboratorio.json', () => {
+  it('está al día con configs/dashboard.yaml (si falla: npm run perfiles)', () => {
+    expect(JSON.stringify(LABORATORIO, null, 2) + '\n').toBe(textoPerfiles(generarLaboratorio()));
+  });
+
+  it('juega a mano los mismos entornos que el selector y MountainCar no acelera sin tecla', () => {
+    expect([...LABORATORIO.jugar_a_mano].sort()).toEqual(ENTORNOS.filter((e) => e.jugarAMano).map((e) => e.id).sort());
+    expect(LABORATORIO.partidas_maximas).toBe(1000);
+    expect(LABORATORIO.accion_sin_tecla).toEqual({ mountaincar: 1 });
   });
 });

@@ -1,20 +1,38 @@
 /**
  * Servidor de trabajos simulado: imita en el navegador el protocolo único de la API
- * (src/app/trabajos.py y rutas_trabajos.py) para las funcionalidades que aún no tienen
- * backend. Mantiene estado, historial de progreso y eventos, y la última imagen, y al
- * seguir un trabajo manda lo mismo que el WebSocket real: estado, historial, imagen y
- * después lo que ocurra en directo, con cierre al terminar.
+ * (src/app/trabajos.py y rutas_trabajos.py), para usar el dashboard sin el backend
+ * (VITE_API=simulado) y en los tests. Mantiene estado, historial de progreso y eventos
+ * propios, y la última imagen, y al seguir un trabajo manda lo mismo que el WebSocket
+ * real: estado, historial e imagen al conectar, después lo que ocurra en directo y, al
+ * terminar, el último estado (con el resultado) y cierre 1000; 4404 si no existe.
+ *
+ * Como el real: las órdenes de cada tipo de trabajo son las de ORDENES_POR_TIPO
+ * (src/app/contrato.py) y las demás reciben un error sin cortar la conexión; finalizar en
+ * pausa reanuda; una sesión interactiva se cancela al cerrar la última conexión que la
+ * sigue; y con soloUltimoProgreso el historial trae solo el último progreso.
  *
  * No hay cola ni límite de procesos: cada trabajo empieza en cuanto se crea.
  */
 
+import { CIERRE_NO_EXISTE, ESTADOS_FINALES, ESTADOS_TRABAJO } from '../api/trabajos.js';
 import { ESTADOS_CONEXION } from '../api/websocket.js';
-import { ESTADOS_FINALES, ESTADOS_TRABAJO } from '../api/trabajos.js';
+
+/** Cierre normal de un WebSocket. */
+export const CIERRE_NORMAL = 1000;
+
+/** Órdenes propias de cada tipo de trabajo (ORDENES_POR_TIPO en src/app/contrato.py). */
+export const ORDENES_POR_TIPO = Object.freeze({
+  sesion: Object.freeze(['accion', 'empezar', 'finalizar']),
+  entrenamiento: Object.freeze(['vista', 'finalizar']),
+  comparacion: Object.freeze(['vista', 'finalizar']),
+});
 
 /**
  * @typedef {object} CanalSimulado Lo que recibe la tarea para hablar con el «servidor».
  * @property {(medidas: object) => void} progreso
  * @property {(imagen: Blob) => void} imagen
+ * @property {(tipo: string, datos?: object) => void} evento Evento propio, como
+ *   partida_terminada: llega tal cual y se guarda para quien se reconecte.
  * @property {(resultado: object) => void} terminar
  * @property {(mensaje: string) => void} fallar
  */
@@ -26,13 +44,22 @@ import { ESTADOS_FINALES, ESTADOS_TRABAJO } from '../api/trabajos.js';
  */
 
 /**
+ * @typedef {object} OpcionesTrabajo
+ * @property {boolean} [interactivo] Una sesión: se cancela al cerrar su última conexión.
+ * @property {boolean} [soloUltimoProgreso] El historial guarda solo el último progreso.
+ * @property {number} [intervalo] Milisegundos entre pasos de esta tarea.
+ * @property {() => void} [alCancelar] Se llama si el usuario lo cancela.
+ */
+
+/**
  * Crea el servidor simulado.
  *
  * @param {object} [opciones]
  * @param {number} [opciones.intervalo] Milisegundos entre pasos de cada tarea.
  * @param {() => number} [opciones.reloj] Segundos actuales (por defecto, Date.now() / 1000).
  * @returns {{crear: (tipo: string, argumentos: object, crearTarea: (canal: CanalSimulado)
- *   => TareaSimulada) => object, listar: Function, obtener: Function, seguir: Function}}
+ *   => TareaSimulada, opciones?: OpcionesTrabajo) => object, listar: Function,
+ *   obtener: Function, seguir: Function, cancelar: (id: string) => boolean}}
  */
 export function crearServidorTrabajosSimulado({ intervalo = 200, reloj = () => Date.now() / 1000 } = {}) {
   const trabajos = new Map();
@@ -41,49 +68,82 @@ export function crearServidorTrabajosSimulado({ intervalo = 200, reloj = () => D
   const foto = (t) => JSON.parse(JSON.stringify(t.datos));
   const avisar = (t, nombre, ...argumentos) => {
     for (const s of [...t.suscriptores]) {
-      s[nombre]?.(...argumentos);
+      s.callbacks[nombre]?.(...argumentos);
     }
   };
   const cerrarSuscriptores = (t) => {
     for (const s of [...t.suscriptores]) {
-      s.alCambiarEstado?.(ESTADOS_CONEXION.CERRADA);
+      s.activa = false;
+      s.callbacks.alCambiarEstado?.(ESTADOS_CONEXION.CERRADA, { codigo: CIERRE_NORMAL, error: null });
     }
     t.suscriptores.clear();
   };
+  const parar = (t) => {
+    clearInterval(t.reloj);
+    t.reloj = null;
+  };
   const cambiarEstado = (t, estado, extra = {}) => {
+    if (ESTADOS_FINALES.has(t.datos.estado)) {
+      return;
+    }
     Object.assign(t.datos, { estado }, extra);
+    if (ESTADOS_FINALES.has(estado)) {
+      parar(t);
+    }
     avisar(t, 'alEstado', foto(t));
     if (ESTADOS_FINALES.has(estado)) {
-      clearInterval(t.reloj);
-      t.reloj = null;
       cerrarSuscriptores(t);
     }
   };
   const arrancar = (t) => {
-    t.reloj = setInterval(() => t.tarea.paso(), intervalo);
+    t.reloj = setInterval(() => t.tarea.paso(), t.intervalo);
+  };
+  const cancelar = (t) => {
+    if (ESTADOS_FINALES.has(t.datos.estado)) {
+      return false;
+    }
+    cambiarEstado(t, ESTADOS_TRABAJO.CANCELADO, { terminado: reloj() });
+    t.alCancelar?.();
+    return true;
   };
 
   return {
-    crear(tipo, argumentos, crearTarea) {
+    crear(tipo, argumentos, crearTarea, { interactivo = false, soloUltimoProgreso = false,
+      intervalo: propio, alCancelar } = {}) {
       contador += 1;
       const t = {
         datos: { id: `simulado-${contador}`, tipo, estado: ESTADOS_TRABAJO.EN_MARCHA,
-          argumentos: JSON.parse(JSON.stringify(argumentos)), interactivo: false, creado: reloj(),
+          argumentos: JSON.parse(JSON.stringify(argumentos)), interactivo, creado: reloj(),
           iniciado: reloj(), terminado: null, progresos: 0, resultado: null, error: null },
-        progreso: [], imagen: null, suscriptores: new Set(), reloj: null,
+        progreso: [], eventos: [], imagen: null, suscriptores: new Set(), reloj: null,
+        intervalo: propio ?? intervalo, alCancelar,
       };
       t.tarea = crearTarea({
         progreso(medidas) {
-          t.progreso.push({ ...medidas });
+          if (ESTADOS_FINALES.has(t.datos.estado)) {
+            return;
+          }
+          t.progreso = soloUltimoProgreso ? [{ ...medidas }] : [...t.progreso, { ...medidas }];
           t.datos.progresos += 1;
           avisar(t, 'alProgreso', { ...medidas });
         },
         imagen(imagen) {
+          if (ESTADOS_FINALES.has(t.datos.estado)) {
+            return;
+          }
           t.imagen = imagen;
           avisar(t, 'alImagen', imagen);
         },
+        evento(tipoEvento, datos = {}) {
+          if (ESTADOS_FINALES.has(t.datos.estado)) {
+            return;
+          }
+          const evento = JSON.parse(JSON.stringify({ tipo: tipoEvento, ...datos }));
+          t.eventos.push(evento);
+          avisar(t, 'alEvento', JSON.parse(JSON.stringify(evento)));
+        },
         terminar: (resultado) => cambiarEstado(t, ESTADOS_TRABAJO.TERMINADO,
-          { resultado, terminado: reloj() }),
+          { resultado: JSON.parse(JSON.stringify(resultado)), terminado: reloj() }),
         fallar: (mensaje) => cambiarEstado(t, ESTADOS_TRABAJO.FALLIDO,
           { error: mensaje, terminado: reloj() }),
       });
@@ -97,38 +157,42 @@ export function crearServidorTrabajosSimulado({ intervalo = 200, reloj = () => D
 
     obtener: (id) => (trabajos.has(id) ? foto(trabajos.get(id)) : null),
 
+    /** Cancela un trabajo desde el servidor (DELETE de una sesión); false si ya terminó. */
+    cancelar: (id) => (trabajos.has(id) ? cancelar(trabajos.get(id)) : false),
+
     seguir(id, callbacks = {}) {
       const t = trabajos.get(id);
-      let activa = true;
-      const propios = { ...callbacks };
+      const suscripcion = { callbacks, activa: true };
       // Como el WebSocket real: todo llega después de abrir, nunca dentro de la llamada.
       setTimeout(() => {
-        if (!activa) {
+        if (!suscripcion.activa) {
           return;
         }
         callbacks.alCambiarEstado?.(ESTADOS_CONEXION.ABIERTA);
         if (!t) {
-          callbacks.alError?.(new Error(`No existe el trabajo ${id}`));
-          callbacks.alCambiarEstado?.(ESTADOS_CONEXION.CERRADA);
-          activa = false;
+          const mensaje = `No existe el trabajo ${id}`;
+          suscripcion.activa = false;
+          callbacks.alError?.(new Error(mensaje));
+          callbacks.alCambiarEstado?.(ESTADOS_CONEXION.CERRADA, { codigo: CIERRE_NO_EXISTE, error: mensaje });
           return;
         }
         callbacks.alEstado?.(foto(t));
-        callbacks.alHistorial?.({ progreso: t.progreso.map((m) => ({ ...m })), eventos: [] });
+        callbacks.alHistorial?.(JSON.parse(JSON.stringify({ progreso: t.progreso, eventos: t.eventos })));
         if (t.imagen) {
           callbacks.alImagen?.(t.imagen);
         }
         if (ESTADOS_FINALES.has(t.datos.estado)) {
-          callbacks.alCambiarEstado?.(ESTADOS_CONEXION.CERRADA);
-          activa = false;
+          suscripcion.activa = false;
+          callbacks.alCambiarEstado?.(ESTADOS_CONEXION.CERRADA, { codigo: CIERRE_NORMAL, error: null });
           return;
         }
-        t.suscriptores.add(propios);
+        t.suscriptores.add(suscripcion);
       }, 0);
       callbacks.alCambiarEstado?.(ESTADOS_CONEXION.CONECTANDO);
 
+      const abierta = () => suscripcion.activa && t?.suscriptores.has(suscripcion);
       const enviar = (accion) => {
-        if (!activa || !t || ESTADOS_FINALES.has(t.datos.estado)) {
+        if (!abierta()) {
           return false;
         }
         accion();
@@ -137,8 +201,7 @@ export function crearServidorTrabajosSimulado({ intervalo = 200, reloj = () => D
       return {
         pausar: () => enviar(() => {
           if (t.datos.estado === ESTADOS_TRABAJO.EN_MARCHA) {
-            clearInterval(t.reloj);
-            t.reloj = null;
+            parar(t);
             cambiarEstado(t, ESTADOS_TRABAJO.PAUSADO);
           }
         }),
@@ -148,20 +211,32 @@ export function crearServidorTrabajosSimulado({ intervalo = 200, reloj = () => D
             cambiarEstado(t, ESTADOS_TRABAJO.EN_MARCHA);
           }
         }),
-        cancelar: () => enviar(() => cambiarEstado(t, ESTADOS_TRABAJO.CANCELADO,
-          { terminado: reloj() })),
+        cancelar: () => enviar(() => cancelar(t)),
         ordenar: (orden) => enviar(() => {
+          const validas = ORDENES_POR_TIPO[t.datos.tipo] ?? [];
+          if (!validas.includes(orden?.tipo)) {
+            callbacks.alError?.(new Error(`Orden «${orden?.tipo}» no válida para un trabajo de tipo `
+              + `${t.datos.tipo}; valen: pausar, reanudar, cancelar, ${validas.join(', ')}`));
+            return;
+          }
           // Como la API real: finalizar en pausa reanuda para poder terminar.
-          if (orden?.tipo === 'finalizar' && t.datos.estado === ESTADOS_TRABAJO.PAUSADO) {
+          if (orden.tipo === 'finalizar' && t.datos.estado === ESTADOS_TRABAJO.PAUSADO) {
             arrancar(t);
             cambiarEstado(t, ESTADOS_TRABAJO.EN_MARCHA);
           }
           t.tarea.orden?.(orden);
         }),
         cerrar() {
-          activa = false;
-          t?.suscriptores.delete(propios);
+          suscripcion.activa = false;
+          if (!t?.suscriptores.delete(suscripcion)) {
+            return;
+          }
+          // Una sesión se cancela al cerrar la última pestaña que la sigue.
+          if (t.datos.interactivo && t.suscriptores.size === 0) {
+            cancelar(t);
+          }
         },
+        conectando: () => suscripcion.activa && !t?.suscriptores.has(suscripcion),
       };
     },
   };

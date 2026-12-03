@@ -113,8 +113,8 @@ describe('crearSubconjunto', () => {
       orden_train: null })));
     expect((await api.demostraciones('acrobot')).map((d) => d.tipo)).toEqual(['conjunto', 'subconjunto']);
     const entrenar = crearApiEntrenamientoSimulada({ almacen, dibujar });
-    expect((await entrenar.demostraciones('acrobot'))[1]).toEqual({ id: nuevo.id, nombre: 'Tres',
-      tipo: 'subconjunto', partidas: 3, pares, fuente: 'experto' });
+    expect((await entrenar.demostraciones('acrobot'))[1]).toEqual({ id: nuevo.id, entorno: 'acrobot', nombre: 'Tres',
+      tipo: 'subconjunto', partidas: 3, pares, fuente: 'experto', origen: 'dashboard', valido: true, motivo: null });
   });
 
   it.each([
@@ -151,21 +151,41 @@ describe('crearSubconjunto', () => {
     expect(error.message).toMatch('no es un conjunto');
   });
 
-  it('lo guardado al jugar es un conjunto sin reparto con sus partidas', async () => {
+  it('lo guardado al jugar es un conjunto sin reparto con sus partidas enteras', async () => {
     const almacen = crearAlmacen();
     const laboratorio = crearApiLaboratorioSimulada({ almacen, dibujar });
-    const sesion = await laboratorio.crearSesion({ entorno: 'reacher', modo: 'experto', partidas: 2 });
-    laboratorio.conectar(sesion.id, {});
-    await vi.advanceTimersByTimeAsync(10_000);
-    await laboratorio.guardar(sesion.id, { nombre: 'mías', partidas: [{ indice: 1, tramo: [0, 50] },
-      { indice: 0, tramo: [10, 30] }] });
+    const sesion = await laboratorio.crearSesion({ entorno: 'reacher', modo: 'experto', partidas: 3, vista: false });
+    await vi.advanceTimersByTimeAsync(1000);
+    await laboratorio.guardar(sesion.id, { nombre: 'mías', partidas: [2, 0] });
     const api = crearApiBibliotecaSimulada({ almacen });
     const [, mias] = await api.demostraciones('reacher');
-    expect(mias).toMatchObject({ nombre: 'mías', tipo: 'conjunto', partidas: 2, pares: 70, origen: 'dashboard' });
+    expect(mias).toMatchObject({ nombre: 'mías', tipo: 'conjunto', partidas: 2, pares: 100, origen: 'dashboard' });
     const partidas = await api.partidas(mias.id);
     expect(partidas.map((p) => [p.id_episodio, p.pasos, p.split, p.orden_train])).toEqual([[0, 50, null, null],
-      [1, 20, null, null]]);
+      [2, 50, null, null]]);
     expect((await api.elemento(mias.id)).detalles.splits).toBe(false);
-    expect((await api.crearSubconjunto({ conjunto: mias.id, partidas: [1], nombre: 'una' })).detalles.pares).toBe(20);
+    expect((await api.crearSubconjunto({ conjunto: mias.id, partidas: [2], nombre: 'una' })).detalles.pares).toBe(50);
   });
+
+  it('un subconjunto cuyo conjunto ya no está sale como no válido, como en el real', async () => {
+    const almacen = crearAlmacen();
+    const api = crearApiBibliotecaSimulada({ almacen });
+    const { id } = await api.crearSubconjunto({ conjunto: 'congelado-cartpole', partidas: [0], nombre: 'huérfano' });
+    almacen.demostraciones = almacen.demostraciones.filter((d) => d.id !== 'congelado-cartpole');
+    expect((await api.demostraciones('cartpole'))[0]).toMatchObject({ id, valido: false,
+      motivo: 'no existe su conjunto congelado-cartpole' });
+    expect(await api.elemento(id)).toMatchObject({ valido: false, motivo: 'no existe su conjunto congelado-cartpole' });
+    const error = await api.partidas(id).catch((e) => e);
+    expect(error.estado).toBe(422);
+    expect(error.message).toBe(`Las demostraciones ${id} no son válidas: no existe su conjunto congelado-cartpole`);
+  });
+
+  it('las partidas de un modelo dan 422 con el tipo, y crear un subconjunto de un modelo, también', async () => {
+    const api = crearApiBibliotecaSimulada();
+    const error = await api.partidas('experto-cartpole').catch((e) => e);
+    expect([error.estado, error.message]).toEqual([422, 'experto-cartpole no son demostraciones: es de tipo experto']);
+    const otro = await api.crearSubconjunto({ conjunto: 'bc-cartpole-1', partidas: [0], nombre: 'x' }).catch((e) => e);
+    expect([otro.estado, otro.message]).toEqual([422, 'bc-cartpole-1 no es un conjunto de demostraciones']);
+  });
+
 });

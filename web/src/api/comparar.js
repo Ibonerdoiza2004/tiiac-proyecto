@@ -1,26 +1,22 @@
 /**
- * Cliente de la pestaña Comparar.
+ * Cliente de la pestaña Comparar (src/app/rutas_comparar.py; los modelos, en
+ * src/app/contrato.py y en /docs).
  *
- * Usa lo que ya existe en la API (src/app): los modelos de la biblioteca con su
- * historial de entrenamiento (GET /api/biblioteca/modelos), las comparaciones anteriores
- * (GET /api/trabajos?tipo=comparacion) y el seguimiento en directo por el protocolo
- * único de trabajos (./trabajos.js), con las órdenes vista y finalizar que el contrato ya
- * reserva para el tipo comparacion.
+ * - GET  /api/biblioteca/modelos?entorno=   modelos con su historial de entrenamiento.
+ * - GET  /api/laboratorio/{entorno}   partidas_maximas: el máximo de partidas por modelo.
+ * - GET  /api/trabajos?tipo=comparacion   las comparaciones anteriores.
+ * - POST /api/comparaciones {entorno, modelos, aleatorio, partidas?, vista} → TrabajoApi de
+ *   tipo comparacion, con los valores efectivos en argumentos (entorno, modelos, aleatorio,
+ *   partidas, semilla, vista). Sin partidas, las de la evaluación de la E1
+ *   (evaluacion.episodios); semilla y determinismo, los de evaluacion, para que todas las
+ *   comparaciones sean comparables.
  *
- * Lo único que todavía no existe es crear la comparación, que llega con comparar-api.
- * Lo que espera esta interfaz, pendiente de acordar con el backend:
- *
- * - POST /api/comparaciones {entorno, modelos, aleatorio, partidas?, vista} → Trabajo de
- *   tipo comparacion, con los valores efectivos en argumentos (partidas y semilla). Sin
- *   partidas, las de la evaluación de la E1 (evaluacion.episodios); semilla y
- *   determinismo, los de evaluacion, para que todas las comparaciones sean comparables.
- * - Progreso, una vez por partida terminada de cada modelo:
- *   {medidas: {modelo, partida, retorno, pasos}}, con modelo = id de la biblioteca o
- *   «aleatorio» y partida desde 0. Todos los modelos juegan la partida i con la misma
- *   semilla antes de pasar a la i + 1, para que los resultados provisionales sean
- *   comparables en todo momento.
- * - resultado al terminar: {partidas, semilla, incompleta, modelos: [{id, retornos}]}.
- *   La interfaz calcula media y desviación a partir de los retornos.
+ * Se sigue con el protocolo único de trabajos (./trabajos.js): un progreso por partida
+ * terminada de cada modelo, {modelo, partida, retorno, pasos}, con modelo = id de la
+ * biblioteca o «aleatorio» y partida desde 0 (todos juegan la partida i con la misma
+ * semilla antes de la i + 1), y al terminar el resultado {partidas, semilla, incompleta,
+ * modelos: [{id, retornos}]}, del que la interfaz calcula media y desviación. Órdenes:
+ * vista y finalizar (se queda con las rondas completas).
  */
 
 import { crearClienteHttp } from './http.js';
@@ -28,9 +24,6 @@ import { crearApiTrabajos } from './trabajos.js';
 
 /** Id con el que se identifica el agente aleatorio en el progreso y el resultado. */
 export const ALEATORIO = 'aleatorio';
-
-/** Máximo de partidas por modelo que acepta la interfaz (propuesta, como al grabar). */
-export const MAXIMO_PARTIDAS = 1000;
 
 /** Tipos de modelo que se pueden comparar: los de la biblioteca. */
 export { TIPOS_MODELO } from './biblioteca.js';
@@ -61,6 +54,8 @@ export { TIPOS_MODELO } from './biblioteca.js';
 /**
  * @typedef {object} ApiComparar
  * @property {(entorno: string) => Promise<ElementoBiblioteca[]>} modelos
+ * @property {(entorno: string) => Promise<import('./laboratorio.js').ConfiguracionJuego>}
+ *   configuracion Para el máximo de partidas (partidas_maximas).
  * @property {(entorno: string) => Promise<import('./trabajos.js').Trabajo[]>} comparaciones
  *   Las de este entorno, de la más reciente a la más antigua.
  * @property {(peticion: PeticionComparacion, opciones?: {senal?: AbortSignal})
@@ -93,6 +88,7 @@ export function comparacionesDe(trabajos, entorno) {
 export function crearApiComparar({ http = crearClienteHttp(), trabajos = crearApiTrabajos({ http }) } = {}) {
   return {
     modelos: (entorno) => http.obtener('/biblioteca/modelos', { parametros: { entorno } }),
+    configuracion: (entorno) => http.obtener(`/laboratorio/${encodeURIComponent(entorno)}`),
     comparaciones: async (entorno) => comparacionesDe(await trabajos.listar({ tipo: 'comparacion' }), entorno),
     crear: (peticion, { senal } = {}) => http.enviar('/comparaciones', peticion, { senal }),
     seguir: (id, callbacks) => trabajos.seguir(id, callbacks),

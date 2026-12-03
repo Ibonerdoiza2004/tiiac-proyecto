@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 
-import { formatearNumero, nombreMedida, trazo } from './curvas.js';
+import { formatearNumero, nombreMedida, ordenarMedidas, trazo } from './curvas.js';
 
 const TAMANO = { ancho: 600, alto: 160 };
 
@@ -14,7 +14,7 @@ const TAMANO = { ancho: 600, alto: 160 };
  */
 export default function Curvas({ series, unidad }) {
   const id = useId();
-  const medidas = Object.keys(series);
+  const medidas = ordenarMedidas(Object.keys(series));
   const [elegida, setElegida] = useState(null);
   const medida = medidas.includes(elegida) ? elegida : medidas[0];
 
