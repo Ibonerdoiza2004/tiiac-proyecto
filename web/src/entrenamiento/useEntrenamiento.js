@@ -64,7 +64,7 @@ const seriesDe = (progresos) => progresos.reduce(
  *
  * @param {import('../api/entrenamiento.js').ApiEntrenamiento} api
  * @returns {object} Estado (fase, trabajo, estado, pausado, pendiente, duracion, paso,
- *   series, imagen, vista, resultado, error) y acciones (iniciar, reanudarCortado,
+ *   series, imagen, vista, resultado, error) y acciones (iniciar, reanudarCortado, ver,
  *   reconectar, pausar, reanudar, cancelar, cambiarVista, finalizar, nuevo).
  */
 export default function useEntrenamiento(api) {
@@ -208,6 +208,23 @@ export default function useEntrenamiento(api) {
   const reanudarCortado = useCallback((id, datos = {}, opciones = {}) => empezar(
     (senal) => api.reanudar(id, datos, { senal }), { ...opciones, vista: datos.vista }), [api, empezar]);
 
+  /** Vuelve a seguir un entrenamiento que ya estaba en el servidor (de la lista «En marcha»). */
+  const ver = useCallback((existente, { duracion: total } = {}) => {
+    cerrarConexion();
+    setError(null);
+    setResultado(null);
+    setSeries({});
+    setPaso(0);
+    setImagen(null);
+    setPendiente(null);
+    setDuracion(total ?? null);
+    // La vista con la que se creó o reanudó; si se cambió después, se puede volver a cambiar.
+    vistaActiva.current = Boolean(existente.argumentos?.vista);
+    setVista(vistaActiva.current);
+    setTrabajo(existente);
+    seguir(existente.id);
+  }, [cerrarConexion, seguir]);
+
   const reconectar = useCallback(() => {
     if (trabajo) {
       setError(null);
@@ -278,5 +295,5 @@ export default function useEntrenamiento(api) {
   const estado = trabajo?.estado ?? null;
   return { fase, trabajo, estado, pausado: estado === ESTADOS_TRABAJO.PAUSADO, pendiente, duracion,
     paso, series, imagen, vista, resultado, error,
-    iniciar, reanudarCortado, reconectar, pausar, reanudar, cancelar, cambiarVista, finalizar, nuevo };
+    iniciar, reanudarCortado, ver, reconectar, pausar, reanudar, cancelar, cambiarVista, finalizar, nuevo };
 }

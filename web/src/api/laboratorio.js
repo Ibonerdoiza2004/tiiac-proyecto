@@ -4,6 +4,7 @@
  *
  * - GET    /api/laboratorio/{entorno}   ConfiguracionJuego: fps, si se juega a mano,
  *   partidas por defecto y máximas y semilla por defecto.
+ * - GET    /api/biblioteca/modelos?entorno=   de donde salen los expertos que se pueden ver.
  * - POST   /api/sesiones {entorno, modo, partidas?, experto?, semilla?, vista?} → TrabajoApi
  *   de tipo sesion, con los valores efectivos en argumentos (entorno, modo, partidas,
  *   experto, semilla, vista, fps). Sin hueco libre responde 503: la sesión no espera.
@@ -25,6 +26,9 @@ import { crearApiTrabajos } from './trabajos.js';
 
 /** Modos de una sesión. */
 export const MODOS = Object.freeze({ MANUAL: 'manual', EXPERTO: 'experto' });
+
+/** Los expertos de una lista de modelos de la biblioteca. */
+export const soloExpertos = (modelos) => modelos.filter((m) => m.tipo === 'experto');
 
 /** Evento propio de las sesiones: acaba una partida. */
 export const PARTIDA_TERMINADA = 'partida_terminada';
@@ -67,6 +71,8 @@ export const PARTIDA_TERMINADA = 'partida_terminada';
 /**
  * @typedef {object} ApiLaboratorio
  * @property {(entorno: string) => Promise<ConfiguracionJuego>} configuracion
+ * @property {(entorno: string) => Promise<import('./biblioteca.js').ElementoBiblioteca[]>} expertos
+ *   Expertos del entorno en la biblioteca (también los no válidos, con su motivo).
  * @property {(datos: {entorno: string, modo: string, partidas?: number, experto?: string,
  *   semilla?: number, vista?: boolean}) => Promise<import('./trabajos.js').Trabajo>} crearSesion
  * @property {(id: string, callbacks: import('./trabajos.js').CallbacksTrabajo)
@@ -74,7 +80,8 @@ export const PARTIDA_TERMINADA = 'partida_terminada';
  *   accion}, {tipo: 'empezar'} y {tipo: 'finalizar'}.
  * @property {(id: string, datos: {nombre: string, partidas: number[]})
  *   => Promise<ResultadoGuardado>} guardar
- * @property {(id: string) => Promise<void>} descartar
+ * @property {(id: string, opciones?: {alSalir?: boolean}) => Promise<void>} descartar Con
+ *   alSalir, la petición sigue aunque se cierre la página.
  */
 
 /**
@@ -90,11 +97,12 @@ export function crearApiLaboratorio({ http = crearClienteHttp(), trabajos = crea
   const ruta = (id) => `/sesiones/${encodeURIComponent(id)}`;
   return {
     configuracion: (entorno) => http.obtener(`/laboratorio/${encodeURIComponent(entorno)}`),
+    expertos: async (entorno) => soloExpertos(await http.obtener('/biblioteca/modelos', { parametros: { entorno } })),
     crearSesion: (datos) => http.enviar('/sesiones', datos),
     seguir: (id, callbacks) => trabajos.seguir(id, callbacks),
     guardar: (id, datos) => http.enviar(`${ruta(id)}/guardar`, datos),
-    descartar: async (id) => {
-      await http.borrar(ruta(id));
+    descartar: async (id, { alSalir = false } = {}) => {
+      await (alSalir ? http.borrar(ruta(id), { alSalir }) : http.borrar(ruta(id)));
     },
   };
 }

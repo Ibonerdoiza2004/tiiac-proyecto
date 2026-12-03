@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { CLAVES_POSICION, METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA, crearApiEntrenamiento } from './entrenamiento.js';
+import { CLAVES_POSICION, METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA, crearApiEntrenamiento,
+  entrenamientosEnMarcha } from './entrenamiento.js';
 
 function dobles() {
   const http = { obtener: vi.fn().mockResolvedValue([]), enviar: vi.fn().mockResolvedValue({ id: 'e1' }),
@@ -64,5 +65,24 @@ describe('crearApiEntrenamiento', () => {
     const { http, api } = dobles();
     http.enviar.mockRejectedValueOnce(new Error('422'));
     await expect(api.crear({})).rejects.toThrow('422');
+  });
+});
+
+describe('entrenamientosEnMarcha', () => {
+  it('solo los entrenamientos del entorno que no han terminado, del más reciente al más antiguo', () => {
+    const t = (id, extra) => ({ id, tipo: 'entrenamiento', estado: 'en_marcha', creado: 1,
+      argumentos: { entorno: 'cartpole', metodo: 'gail' }, ...extra });
+    const lista = [
+      t('a', { creado: 1 }), t('b', { creado: 3, estado: 'pausado' }), t('c', { creado: 2, estado: 'en_cola' }),
+      t('d', { estado: 'terminado' }), t('e', { estado: 'fallido' }), t('f', { estado: 'cancelado' }),
+      t('g', { argumentos: { entorno: 'acrobot', metodo: 'gail' } }), t('h', { tipo: 'comparacion' }),
+    ];
+    expect(entrenamientosEnMarcha(lista, 'cartpole').map((x) => x.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('los pide a GET /api/trabajos?tipo=entrenamiento', async () => {
+    const http = { obtener: vi.fn(async () => []) };
+    await crearApiEntrenamiento({ http }).enMarcha('cartpole');
+    expect(http.obtener).toHaveBeenCalledWith('/trabajos', { parametros: { tipo: 'entrenamiento' }, senal: undefined });
   });
 });

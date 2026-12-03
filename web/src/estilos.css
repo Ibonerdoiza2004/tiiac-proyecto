@@ -221,6 +221,22 @@ h2 {
   margin-top: 12px;
 }
 
+.campos-fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.campos-fila > .campo {
+  flex: 1 1 220px;
+  margin-top: 12px;
+}
+
+.campos-fila > .campo-corto {
+  flex: 0 1 220px;
+}
+
 .pestanas {
   display: flex;
   margin: 14px 0 8px;
@@ -408,6 +424,11 @@ button:not(:disabled):hover {
 
 .ajustes-seccion:last-child {
   border-bottom: 0;
+}
+
+.ajustes > .casilla {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--linea);
 }
 
 .ajustes-seccion summary {

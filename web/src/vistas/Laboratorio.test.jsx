@@ -141,7 +141,7 @@ describe('entrenar en los dos paneles', () => {
     // GAIL más corto que el experto: dos iteraciones.
     fireEvent.click(within(imitar).getByRole('checkbox', { name: /experto congelado/ }));
     await avanzar(0);
-    fireEvent.change(within(imitar).getByLabelText('iteraciones'), { target: { value: '2' } });
+    fireEvent.change(within(imitar).getByLabelText('Iteraciones'), { target: { value: '2' } });
     await clic(within(imitar).getByRole('button', { name: 'Entrenar GAIL' }));
     await avanzar(INTERVALO_SIMULADO_MS * 3);
     expect(within(imitar).getByText(/Modelo guardado en la biblioteca: «GAIL · CartPole/)).toBeInTheDocument();

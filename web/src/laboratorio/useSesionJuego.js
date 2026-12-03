@@ -94,6 +94,35 @@ export default function useSesionJuego(api) {
     };
   }, [cerrarConexion]);
 
+  // Con partidas por revisar, salir de la página pide confirmación y, si se sale, descarta
+  // la sesión en el servidor (si no, sus partidas esperarían hasta reiniciar la API).
+  // Desmontar el panel en la revisión también la descarta.
+  const enRevision = useRef(null);
+  enRevision.current = fase === FASES.REVISION ? sesion?.id ?? null : null;
+  useEffect(() => {
+    if (fase !== FASES.REVISION || !sesion) {
+      return undefined;
+    }
+    const avisar = (evento) => {
+      evento.preventDefault();
+      evento.returnValue = '';
+    };
+    const salir = () => {
+      api.descartar(sesion.id, { alSalir: true }).catch(() => {});
+    };
+    window.addEventListener('beforeunload', avisar);
+    window.addEventListener('pagehide', salir);
+    return () => {
+      window.removeEventListener('beforeunload', avisar);
+      window.removeEventListener('pagehide', salir);
+    };
+  }, [api, fase, sesion]);
+  useEffect(() => () => {
+    if (enRevision.current) {
+      api.descartar(enRevision.current, { alSalir: true }).catch(() => {});
+    }
+  }, [api]);
+
   const alTerminar = useCallback((trabajo) => {
     clearTimeout(esperaFin.current);
     if (trabajo.estado === ESTADOS_TRABAJO.TERMINADO) {
@@ -108,7 +137,7 @@ export default function useSesionJuego(api) {
     }
   }, []);
 
-  const iniciar = useCallback(async ({ entorno, modo, partidas: pedidas, vista }) => {
+  const iniciar = useCallback(async ({ entorno, modo, partidas: pedidas, vista, experto, semilla }) => {
     cerrarConexion();
     setFase(FASES.PREPARANDO);
     setError(null);
@@ -121,6 +150,7 @@ export default function useSesionJuego(api) {
     let nueva;
     try {
       nueva = await api.crearSesion({ entorno, modo, ...(pedidas ? { partidas: pedidas } : {}),
+        ...(experto ? { experto } : {}), ...(semilla === undefined ? {} : { semilla }),
         ...(vista === undefined ? {} : { vista }) });
     } catch (e) {
       if (montado.current) {

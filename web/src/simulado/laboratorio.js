@@ -13,10 +13,11 @@
  */
 
 import { ErrorApi } from '../api/http.js';
-import { MODOS, PARTIDA_TERMINADA } from '../api/laboratorio.js';
+import { MODOS, PARTIDA_TERMINADA, soloExpertos } from '../api/laboratorio.js';
 import { ESTADOS_FINALES, ESTADOS_TRABAJO } from '../api/trabajos.js';
 import { ENTORNOS } from '../entornos.js';
 import { crearAlmacen } from './almacen.js';
+import { modelosSimulados } from './biblioteca.js';
 import DEMOSTRACIONES from './demostraciones.json';
 import { CONFIGURACION_SIMULADA, crearAleatorio, crearSimulacion } from './entornos.js';
 import LABORATORIO from './laboratorio.json';
@@ -173,6 +174,12 @@ export function crearApiLaboratorioSimulada({ dibujar, almacen = crearAlmacen(),
   return {
     configuracion(entorno) {
       return DEMOSTRACIONES[entorno] ? Promise.resolve(configuracionSimulada(entorno))
+        : rechazar(422, `Entorno desconocido: ${entorno}`);
+    },
+
+    expertos(entorno) {
+      return DEMOSTRACIONES[entorno]
+        ? Promise.resolve(JSON.parse(JSON.stringify(soloExpertos(modelosSimulados(almacen, entorno)))))
         : rechazar(422, `Entorno desconocido: ${entorno}`);
     },
 

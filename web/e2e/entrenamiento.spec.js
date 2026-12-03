@@ -29,7 +29,7 @@ test('entrenar BC con lo grabado jugando, pausar, reanudar y finalizar', async (
   await imitar.getByRole('button', { name: 'Actualizar lista' }).click();
   await imitar.getByRole('checkbox', { name: /mis_partidas/ }).check();
   await expect(imitar.getByText(/jugadas a mano/)).toBeVisible();
-  await imitar.getByLabel('learning_rate').fill('0,002');
+  await imitar.getByLabel('Velocidad de aprendizaje').fill('0,002');
   await expect(imitar.getByText('1 cambiados respecto al perfil')).toBeVisible();
   await imitar.getByRole('button', { name: 'Entrenar BC' }).click();
 
@@ -49,7 +49,7 @@ test('entrenar el experto con la vista encendida y apagarla en marcha', async ({
   await page.getByRole('combobox', { name: 'Entorno' }).selectOption('mountaincar');
   const explorar = panel(page, 'Explorar y generar');
   await explorar.getByRole('button', { name: 'Entrenar experto' }).click();
-  await expect(explorar.getByLabel('retorno_objetivo')).toHaveValue('-90');
+  await expect(explorar.getByLabel('Puntuación objetivo')).toHaveValue('-90');
   await explorar.getByRole('checkbox', { name: /Ver las partidas mientras entrena/ }).check();
   await explorar.getByRole('button', { name: 'Entrenar Experto (TRPO)' }).click();
 
@@ -64,7 +64,7 @@ test('entrenar el experto con la vista encendida y apagarla en marcha', async ({
 
 test('no deja entrenar sin datos ni con valores que no valen', async ({ page }) => {
   const imitar = panel(page, 'Entrenar e imitar');
-  await imitar.getByLabel('iteraciones').fill('0');
+  await imitar.getByLabel('Iteraciones').fill('0');
   await imitar.getByRole('button', { name: 'Entrenar GAIL' }).click();
   await expect(imitar.getByText('Elige al menos un conjunto de demostraciones.')).toBeVisible();
   await expect(imitar.getByText('Tiene que ser como mínimo 1.')).toBeVisible();

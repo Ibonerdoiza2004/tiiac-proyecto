@@ -11,7 +11,7 @@
  */
 
 import { ErrorApi } from '../api/http.js';
-import { METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA } from '../api/entrenamiento.js';
+import { METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA, entrenamientosEnMarcha } from '../api/entrenamiento.js';
 import { buscarEntorno, ENTORNOS } from '../entornos.js';
 import { camposPorRuta, hojasDeAjustes, leerCampo } from '../entrenamiento/ajustes.js';
 import { crearAlmacen } from './almacen.js';
@@ -261,12 +261,14 @@ export function crearApiEntrenamientoSimulada({ almacen = crearAlmacen(), dibuja
         efectiva = cantidad ?? train;
       }
       const publicos = { entorno, metodo, nombre: nombre ?? nombrePorDefecto(metodo, entorno), ajustes: copia(ajustes),
-        datos: [...datos], cantidad: efectiva, semilla: pedida ?? 0, vista, wandb,
+        datos: [...datos], cantidad: efectiva, semilla: pedida ?? esquema(entorno, metodo).semilla, vista, wandb,
         grupo: wandb ? grupo ?? `dashboard-${entorno}` : null, en_curso: almacen.nuevoId('en-curso') };
       return Promise.resolve(lanzar(publicos, valores));
     },
 
     seguir: (id, callbacks) => servidor.seguir(id, callbacks),
+    enMarcha: (entorno) => Promise.resolve(copia(entrenamientosEnMarcha(servidor.listar({ tipo: 'entrenamiento' }),
+      entorno))),
 
     cortados(entorno) {
       return Promise.resolve(copia((almacen.cortados ?? []).filter((c) => !c.argumentos

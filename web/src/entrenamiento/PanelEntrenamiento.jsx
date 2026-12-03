@@ -4,6 +4,7 @@ import { METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA } from '../api/entrenamie
 import { ESTADOS_TRABAJO } from '../api/trabajos.js';
 import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
+import { LARGO_GRUPO, LARGO_NOMBRE, leerGrupo, leerNombre, leerSemilla } from '../componentes/validar.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
 import { duracionDeAjustes, duracionEditada, valoresIniciales, validarAjustes } from './ajustes.js';
@@ -11,11 +12,14 @@ import Curvas from './Curvas.jsx';
 import { formatearNumero } from './curvas.js';
 import ElegirCantidad, { leerCantidad } from './ElegirCantidad.jsx';
 import EntrenamientosCortados from './EntrenamientosCortados.jsx';
+import EntrenamientosEnMarcha from './EntrenamientosEnMarcha.jsx';
 import FormularioAjustes from './FormularioAjustes.jsx';
 import SelectorDatos from './SelectorDatos.jsx';
 import useEntrenamiento, { FASES_ENTRENO, FASES_ENTRENO_OCUPADAS } from './useEntrenamiento.js';
 
 const NOMBRES = { [METODOS.EXPERTO]: 'Experto (TRPO)', [METODOS.GAIL]: 'GAIL', [METODOS.BC]: 'BC' };
+// Como nombre_por_defecto de src/data/biblioteca.py: «MÉTODO · Entorno · dd/mm hh:mm».
+const NOMBRES_CORTOS = { [METODOS.EXPERTO]: 'Experto', [METODOS.GAIL]: 'GAIL', [METODOS.BC]: 'BC' };
 const UNIDADES = { pasos: 'pasos', epocas: 'épocas', iteraciones: 'iteraciones' };
 
 /**
@@ -48,6 +52,9 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
   const [maximoCantidad, setMaximoCantidad] = useState(null);
   const [vistaInicial, setVistaInicial] = useState(false);
   const [wandb, setWandb] = useState(false);
+  const [nombreModelo, setNombreModelo] = useState('');
+  const [semilla, setSemilla] = useState('');
+  const [grupo, setGrupo] = useState('');
   const [intentado, setIntentado] = useState(false);
   const [confirmarCancelar, setConfirmarCancelar] = useState(false);
 
@@ -79,27 +86,44 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
   const errorCantidad = (maximo) => (intentado && conDatos && leerCantidad(cantidad, maximo) === null
     ? `Escribe un número entero de partidas entre 1 y ${maximo ?? 'las de train'}, o déjalo vacío.` : null);
   const totalFormulario = esquema.datos ? duracionEditada(esquema.datos, valores) : null;
+  const valorNombre = leerNombre(nombreModelo);
+  const valorSemilla = leerSemilla(semilla);
+  const valorGrupo = wandb ? leerGrupo(grupo) : undefined;
+  const errorNombre = intentado && valorNombre === null ? `Como mucho ${LARGO_NOMBRE} caracteres.` : null;
+  const errorSemilla = intentado && valorSemilla === null ? 'Escribe un número entero, 0 o más, o déjalo vacío.' : null;
+  const errorGrupo = intentado && valorGrupo === null
+    ? `Solo letras, números, «.», «_» y «-», hasta ${LARGO_GRUPO} caracteres.` : null;
   const unidadFormulario = UNIDADES[esquema.datos?.duracion.unidad] ?? '';
 
   const iniciar = () => {
     setIntentado(true);
     const valorCantidad = leerCantidad(cantidad, maximoCantidad);
-    if (!revision?.valido || avisoDatos || (conDatos && valorCantidad === null)) {
+    if (!revision?.valido || avisoDatos || (conDatos && valorCantidad === null)
+      || valorNombre === null || valorSemilla === null || valorGrupo === null) {
       return;
     }
     entreno.iniciar({
       entorno, metodo, ajustes: revision.ajustes,
       ...(conDatos ? { datos: [...elegidos], ...(valorCantidad ? { cantidad: valorCantidad } : {}) } : {}),
+      ...(valorNombre === undefined ? {} : { nombre: valorNombre }),
+      ...(valorSemilla === undefined ? {} : { semilla: valorSemilla }),
       vista: METODOS_CON_VISTA.has(metodo) && vistaInicial, wandb,
+      ...(valorGrupo === undefined ? {} : { grupo: valorGrupo }),
     }, { duracion: totalFormulario ? { total: totalFormulario, unidad: esquema.datos.duracion.unidad } : null });
   };
 
+  // La duración sale del esquema cargado: solo se sabe si es del método del formulario.
+  const duracionDe = (metodoDe, ajustes) => {
+    const total = metodoDe === metodo && esquema.datos ? duracionDeAjustes(esquema.datos, ajustes) : null;
+    return total ? { total, unidad: esquema.datos.duracion.unidad } : null;
+  };
+
   const reanudar = (cortado) => {
-    // La duración sale del esquema cargado: solo se sabe si es del método del formulario.
-    const total = cortado.metodo === metodo && esquema.datos
-      ? duracionDeAjustes(esquema.datos, cortado.argumentos?.ajustes) : null;
-    entreno.reanudarCortado(cortado.id, {}, {
-      duracion: total ? { total, unidad: esquema.datos.duracion.unidad } : null });
+    entreno.reanudarCortado(cortado.id, {}, { duracion: duracionDe(cortado.metodo, cortado.argumentos?.ajustes) });
+  };
+
+  const ver = (activo) => {
+    entreno.ver(activo, { duracion: duracionDe(activo.argumentos?.metodo, activo.argumentos?.ajustes) });
   };
 
   const duracion = entreno.duracion;
@@ -130,6 +154,8 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
 
       {fase === FASES_ENTRENO.INACTIVO ? (
         <>
+          <EntrenamientosEnMarcha api={api} entorno={entorno} metodos={metodos} version={`${fase}:${visita}`}
+            bloqueado={ocupado} alVer={ver} />
           <EntrenamientosCortados api={api} entorno={entorno} metodos={metodos} version={`${fase}:${visita}`}
             bloqueado={ocupado} alReanudar={reanudar} />
           <form aria-label={`Entrenar ${NOMBRES[metodo]}`} noValidate onSubmit={(e) => {
@@ -186,6 +212,22 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
               </>
             ) : null}
 
+            <div className="campos-fila">
+              <label className="campo" htmlFor={`${id}-nombre`}>
+                <span>Nombre del modelo</span>
+                <input id={`${id}-nombre`} type="text" value={nombreModelo} maxLength={LARGO_NOMBRE + 20}
+                  placeholder={`Por defecto: ${NOMBRES_CORTOS[metodo]} · ${nombre} · fecha`}
+                  aria-invalid={Boolean(errorNombre)} onChange={(e) => setNombreModelo(e.target.value)} />
+                {errorNombre ? <span className="error">{errorNombre}</span> : null}
+              </label>
+              <label className="campo campo-corto" htmlFor={`${id}-semilla`}>
+                <span>Semilla</span>
+                <input id={`${id}-semilla`} type="text" inputMode="numeric" value={semilla}
+                  placeholder={esquema.datos ? `${esquema.datos.semilla} (del perfil)` : ''}
+                  aria-invalid={Boolean(errorSemilla)} onChange={(e) => setSemilla(e.target.value)} />
+                {errorSemilla ? <span className="error">{errorSemilla}</span> : null}
+              </label>
+            </div>
             {METODOS_CON_VISTA.has(metodo) ? (
               <label className="casilla" htmlFor={`${id}-vista`}>
                 <input id={`${id}-vista`} type="checkbox" checked={vistaInicial}
@@ -197,6 +239,14 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
               <input id={`${id}-wandb`} type="checkbox" checked={wandb} onChange={(e) => setWandb(e.target.checked)} />
               Registrar en W&amp;B
             </label>
+            {wandb ? (
+              <label className="campo campo-corto" htmlFor={`${id}-grupo`}>
+                <span>Grupo de W&amp;B</span>
+                <input id={`${id}-grupo`} type="text" value={grupo} placeholder={`dashboard-${entorno}`}
+                  aria-invalid={Boolean(errorGrupo)} onChange={(e) => setGrupo(e.target.value)} />
+                {errorGrupo ? <span className="error">{errorGrupo}</span> : null}
+              </label>
+            ) : null}
             <div className="controles">
               <button type="submit" className="primario" disabled={!esquema.datos}>
                 Entrenar {NOMBRES[metodo]}

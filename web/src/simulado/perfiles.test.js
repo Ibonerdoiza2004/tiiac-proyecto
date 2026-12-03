@@ -77,13 +77,24 @@ describe('perfiles.json', () => {
     }
   });
 
-  it('guarda de dónde sale cada valor cuando el YAML lo comenta', () => {
-    expect(campo('cartpole', 'gail', 'trpo', 'gamma').ayuda).toBe('Paper Ho y Ermon (2016), apéndice B.');
-    // El de un valor que cambia el perfil es el del perfil, no el de la base («tabla 2»).
-    // (configs/entornos/cartpole.yaml frente a configs/default.yaml).
-    const iteraciones = campo('cartpole', 'gail', 'gail', 'iteraciones').ayuda;
-    expect(iteraciones).toMatch(/^Elección propia por regla 5\/20/);
-    expect(iteraciones).not.toMatch(/^Iteraciones de GAIL/);
+  it('lleva los textos, el nivel y los rangos de configs/dashboard.yaml, como la API', () => {
+    // tests/test_ajustes.py comprueba además que todo perfiles.json es igual al esquema real.
+    expect(campo('cartpole', 'gail', 'trpo', 'gamma')).toEqual({ clave: 'gamma', tipo: 'real', valor: 0.995,
+      etiqueta: 'Descuento', ayuda: 'Cuánto pesan las recompensas futuras (cerca de 1, mucho).',
+      nivel: 'basico', min: 0, max: 1, paso: 0.001 });
+    // experto.trpo usa las descripciones de trpo; sin límites no se mandan.
+    expect(campo('cartpole', 'experto', 'experto.trpo', 'activacion')).toEqual({ clave: 'activacion',
+      tipo: 'opcion', valor: 'tanh', etiqueta: 'Activación', ayuda: 'Función entre las capas de la red.',
+      nivel: 'avanzado', opciones: ['relu', 'tanh'] });
+    expect(PERFILES.cartpole.gail.secciones.map((s) => s.titulo)).toEqual(['GAIL', 'Discriminador',
+      'Algoritmo del agente (TRPO)', 'Demostraciones']);
+  });
+
+  it('da la semilla por defecto de cada método, como semilla_por_defecto', () => {
+    // configs/default.yaml: experto.semilla y experimento.semilla_repeticiones.
+    expect(PERFILES.cartpole.experto.semilla).toBe(1000);
+    expect(PERFILES.cartpole.bc.semilla).toBe(3000);
+    expect(PERFILES.cartpole.gail.semilla).toBe(3000);
   });
 
   it('las opciones coinciden con las del código de Python', () => {

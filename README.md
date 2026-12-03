@@ -612,14 +612,20 @@ entornos y `--sin-entrega` deja solo los congelados.
 Hecho hasta ahora, todo con la API real y el protocolo único de `/api/trabajos`: las
 pestañas y el selector de entorno; en el Laboratorio, «Jugar tú» (CartPole y MountainCar:
 cada partida empieza con cualquier tecla o el botón «Empezar partida», y después se juega
-con las flechas o A y D) y «Ver agente» (los cinco entornos, con o sin vista), con
-contadores de partidas y pares y la revisión de qué partidas guardar, enteras; «Entrenar
-experto» y «Entrenar e imitar» (GAIL y BC): formulario con todos los hiperparámetros del
-perfil, elección de demostraciones y de cuántas partidas de train usar (con el retorno y
-el orden de train de cada una), curvas en directo, vista de las partidas (experto y GAIL),
-pausar, reanudar, finalizar (guarda lo entrenado) y cancelar (con confirmación), reconexión
-si se pierde la conexión y una lista de entrenamientos cortados para reanudarlos o
-descartarlos. En Comparar: elegir modelos de la biblioteca (y el agente aleatorio como
+con las flechas o A y D) y «Ver agente» (los cinco entornos, con o sin vista, eligiendo
+el experto de la biblioteca; por defecto, el congelado), los dos con semilla opcional (por
+defecto, la de las demostraciones), con contadores de partidas y pares y la revisión de
+qué partidas guardar, enteras (salir de la página con partidas por revisar pide
+confirmación y descarta la sesión en el servidor); «Entrenar experto» y «Entrenar e
+imitar» (GAIL y BC): formulario con todos los hiperparámetros del perfil, con el nombre,
+la ayuda y el título de sección de `dashboard.yaml` y los avanzados ocultos hasta pedirlos
+(salvo los cambiados o con error), nombre del modelo, semilla y grupo de W&B opcionales,
+elección de demostraciones y de cuántas partidas de train usar (con el retorno y el orden
+de train de cada una), curvas en directo, vista de las partidas (experto y GAIL), pausar,
+reanudar, finalizar (guarda lo entrenado) y cancelar (con confirmación), reconexión si se
+pierde la conexión, una lista de los entrenamientos que siguen en el servidor para
+volver a verlos (tras perder la conexión, cambiar de entorno o recargar la página) y otra
+de entrenamientos cortados para reanudarlos o descartarlos. En Comparar: elegir modelos de la biblioteca (y el agente aleatorio como
 referencia) y cuántas partidas (por defecto, las de la evaluación de la E1, con su
 semilla), verlas jugar si se quiere, pausar, reanudar, finalizar con lo jugado o cancelar,
 y resultados en directo (media ± desviación, última partida, puntuación de cada partida e
@@ -631,12 +637,15 @@ conjunto. Los clientes de cada pestaña están en `web/src/api/`.
 
 El frontend usa la API real por defecto (`npm run dev` con `python -m src.app` en marcha).
 Con `VITE_API=simulado npm run dev` usa un backend simulado en el navegador
-(`web/src/simulado/`), con el mismo protocolo de trabajos y los mismos errores: CartPole y
+(`web/src/simulado/`), que no entra en la build normal, con el mismo protocolo de
+trabajos y los mismos errores: CartPole y
 MountainCar con las ecuaciones de Gymnasium, animaciones de ejemplo en los demás y curvas
 de entrenamiento y retornos inventados; no entrena ni guarda nada de verdad. Lo usan Vitest
 y Playwright, para no necesitar Python. Sus valores salen de `configs/` con
-`npm run perfiles` (hiperparámetros, evaluación de la E1, reparto de las demostraciones y
-la sección `laboratorio` de `dashboard.yaml`); un test avisa si no están al día.
+`npm run perfiles` (hiperparámetros con los textos de `dashboard.yaml`, evaluación de la
+E1, reparto de las demostraciones y la sección `laboratorio` de `dashboard.yaml`); un test
+de Vitest avisa si no están al día y uno de Python (`tests/test_ajustes.py`) comprueba que
+el formulario simulado es el mismo que da la API real.
 
 ## Estructura del repositorio
 
