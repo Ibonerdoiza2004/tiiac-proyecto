@@ -193,6 +193,14 @@ class OrdenAccion(_Estricto):
     accion: Natural | None
 
 
+class OrdenEmpezar(_Estricto):
+    """Sesión manual: empieza la partida que espera (cualquier tecla). Cada partida
+    espera esta orden o una ``accion`` con una tecla de control, que además es su
+    primera acción; a mitad de partida no hace nada."""
+
+    tipo: Literal["empezar"]
+
+
 class OrdenVista(_Estricto):
     """Entrenamiento: enciende o apaga el dibujo de las partidas."""
 
@@ -212,7 +220,7 @@ class OrdenFinalizar(_Estricto):
 CONTROLES = ("pausar", "reanudar", "cancelar")
 # Órdenes que acepta cada tipo de trabajo; se pasan al trabajo tal cual.
 ORDENES_POR_TIPO: dict[str, tuple[type[BaseModel], ...]] = {
-    "sesion": (OrdenAccion, OrdenFinalizar),
+    "sesion": (OrdenAccion, OrdenEmpezar, OrdenFinalizar),
     "entrenamiento": (OrdenVista, OrdenFinalizar),
     "comparacion": (OrdenVista, OrdenFinalizar),
 }
@@ -280,13 +288,59 @@ class SesionCrear(_Estricto):
         None, description="Solo en modo experto: id de un experto de la biblioteca; por "
                           "defecto, el congelado del entorno.")
     semilla: Natural | None = Field(None, description="Por defecto, demostraciones.semilla.")
+    vista: Booleano = Field(
+        True, description="Dibujar las partidas, a la velocidad del entorno. Solo se puede "
+                          "apagar en modo experto: entonces juega a toda velocidad, sin "
+                          "imágenes, solo con el progreso.")
 
     @model_validator(mode="after")
     def _segun_modo(self) -> SesionCrear:
-        """A mano no se piden partidas ni experto."""
+        """A mano no se piden partidas ni experto, y se juega viendo el entorno."""
         if self.modo == "manual" and (self.partidas is not None or self.experto is not None):
             raise ValueError("En modo manual no se indican partidas ni experto")
+        if self.modo == "manual" and not self.vista:
+            raise ValueError("Para jugar a mano hay que ver el entorno: vista debe ser true")
         return self
+
+
+class ArgumentosSesionApi(BaseModel):
+    """``argumentos`` de una sesión: la petición con lo que se usa de verdad.
+
+    ``partidas`` (None a mano: hasta que el jugador finaliza), ``experto`` (None a mano)
+    y ``semilla`` son los efectivos; ``fps``, las imágenes por segundo con la vista.
+    """
+
+    entorno: TipoEntorno
+    modo: ModoSesion
+    partidas: Positivo | None
+    experto: str | None
+    semilla: Natural
+    vista: bool
+    fps: Positivo
+
+    @model_validator(mode="after")
+    def _segun_modo(self) -> ArgumentosSesionApi:
+        """Partidas y experto, solo y siempre en modo experto."""
+        con_experto = self.partidas is not None and self.experto is not None
+        sin_experto = self.partidas is None and self.experto is None
+        if (self.modo == "experto" and not con_experto) or (
+                self.modo == "manual" and not sin_experto):
+            raise ValueError("partidas y experto van solo, y siempre, en modo experto")
+        return self
+
+
+class ProgresoSesionApi(BaseModel):
+    """``medidas`` de cada progreso de una sesión: uno por paso, con su imagen si hay vista.
+
+    Al acabar cada partida llega además el evento ``partida_terminada`` (PartidaApi).
+    """
+
+    partida: Positivo = Field(description="Número de la partida en curso, desde 1.")
+    paso: Natural = Field(description="Pasos jugados en la partida en curso.")
+    retorno: float = Field(description="Recompensa acumulada en la partida en curso.")
+    esperando: bool = Field(description="A mano, parada esperando una tecla: al empezar "
+                                        "cada partida y, en CartPole, que no tiene acción "
+                                        "de no hacer nada, mientras no hay ninguna pulsada.")
 
 
 class SesionGuardar(_Estricto):

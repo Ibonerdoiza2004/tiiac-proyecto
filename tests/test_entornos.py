@@ -10,8 +10,8 @@ from gymnasium import spaces
 from src.data.entornos import crear_entorno, crear_entorno_vectorizado
 from src.utils.seed import (crear_generador, generador_torch_aislado, reiniciar_con_semilla,
                             sembrar_entorno,
-                            sembrar_entorno_vectorizado, semillas_independientes,
-                            validar_semilla)
+                            sembrar_entorno_vectorizado, semilla_partida,
+                            semillas_independientes, validar_semilla)
 
 
 CFG = {"entorno": {"id": "CartPole-v1"}}
@@ -137,6 +137,24 @@ def test_semillas_independientes_son_deterministas_y_no_se_solapan():
 def test_semillas_independientes_rechaza_argumentos_no_validos(semilla, cantidad, mensaje):
     with pytest.raises(ValueError, match=mensaje):
         semillas_independientes(semilla, cantidad)
+
+
+@pytest.mark.parametrize("semilla", [0, 7, 3000, 2**32 - 1, np.int64(11)])
+def test_semilla_partida_es_la_de_la_serie_sin_saber_cuantas_hay(semilla):
+    """Para jugar a mano: la partida i tiene la semilla i de la serie, haya las que haya."""
+    for cantidad in (1, 5, 40):
+        assert [semilla_partida(semilla, i) for i in range(cantidad)] == \
+            semillas_independientes(semilla, cantidad)
+    assert semilla_partida(semilla, np.int64(3)) == semillas_independientes(semilla, 4)[3]
+
+
+@pytest.mark.parametrize("semilla, indice, mensaje", [
+    (-1, 0, "entero no negativo"), (True, 0, "entero no negativo"), (1.0, 0, "entero no negativo"),
+    (1, -1, "indice"), (1, True, "indice"), (1, 2.0, "indice"), (1, "2", "indice"),
+])
+def test_semilla_partida_rechaza_argumentos_no_validos(semilla, indice, mensaje):
+    with pytest.raises(ValueError, match=mensaje):
+        semilla_partida(semilla, indice)
 
 
 def test_la_validacion_de_semillas_es_la_misma_en_todas_las_funciones():

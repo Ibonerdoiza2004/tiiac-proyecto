@@ -1,10 +1,16 @@
 """Rutas del Laboratorio: configuración del juego, esquema de hiperparámetros y crear
-sesiones y entrenamientos.
+sesiones y entrenamientos. Seguir y controlar lo creado es común a todos los trabajos
+(rutas_trabajos.py).
 
-Las que solo leen la configuración y la de crear entrenamientos funcionan ya. Las de
-las sesiones validan la petición entera (con los mismos errores que tendrán) y
-responden 501 hasta que llegue su trabajador (rama laboratorio-jugar-api). Seguir y
-controlar lo creado es común a todos los trabajos (rutas_trabajos.py).
+Una sesión (jugar a mano o ver al experto) la juega su trabajador (tarea_jugar en
+src/training/trabajadores.py) en su propio proceso; es interactiva, así que sin hueco
+libre se rechaza (503). Al terminar (finalizar o, con el experto, al jugarlas todas), sus
+partidas esperan en ``<biblioteca>/.sesiones/<id>/`` (src/data/sesiones.py) y el proceso
+deja libre su núcleo: POST /sesiones/{id}/guardar guarda las elegidas en la biblioteca y
+DELETE /sesiones/{id} las descarta (y cancela la sesión si sigue en marcha). El id de esa
+carpeta lo elige la ruta al crearla, porque el trabajador no conoce el de su trabajo;
+la ruta recuerda de qué trabajo es cada una mientras la API está en marcha (al
+arrancar, las carpetas que quedasen se borran).
 
 Un entrenamiento lo hace su trabajador (src/training/trabajadores.py) en su propio
 proceso. Al encolarlo, la ruta le crea su carpeta en ``<biblioteca>/.en_curso/``
@@ -21,6 +27,7 @@ tiene reservada ningún proceso.
 from __future__ import annotations
 
 import threading
+import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -28,7 +35,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from src.app.ajustes import comprobar_ajustes, esquema_ajustes, semilla_por_defecto
-from src.app.contrato import (ArgumentosEntrenamientoApi, ConfiguracionJuegoApi,
+from src.app.contrato import (ArgumentosEntrenamientoApi, ArgumentosSesionApi,
+                              ConfiguracionJuegoApi,
                               EntrenamientoCortadoApi, EntrenamientoCrear, EsquemaAjustesApi,
                               MetodoEntrenamiento, ReanudarEntrenamiento, ResultadoGuardadoApi,
                               SesionCrear, SesionGuardar, TrabajoApi)
@@ -40,11 +48,11 @@ from src.data.biblioteca import (CARPETA_EN_CURSO, INTENTOS_ID, Biblioteca, es_i
 from src.data.en_curso import (ARCHIVO_ARGUMENTOS, ARCHIVO_CHECKPOINT, CarpetaOcupada,
                                borrar_en_curso, crear_carpeta_nueva, en_uso,
                                escribir_argumentos, leer_argumentos, ocupada)
+from src.data.sesiones import SesionNoDisponible, borrar_sesion, guardar_sesion
 from src.utils.configuracion import TipoEntorno, huella_configuracion, resolver_configuracion
 
-PENDIENTE_JUGAR = ("Todavía no implementado: las sesiones llegan con la rama "
-                   "laboratorio-jugar-api.")
 # Las tareas del gestor, como texto: la API no importa src/training.
+TAREA_JUGAR = "src.training.trabajadores:tarea_jugar"
 TAREAS_ENTRENAMIENTO = {"experto": "src.training.trabajadores:tarea_entrenar_experto",
                         "bc": "src.training.trabajadores:tarea_entrenar_bc",
                         "gail": "src.training.trabajadores:tarea_entrenar_gail"}
@@ -76,6 +84,11 @@ def fps_entorno(gym_id: str) -> int:
     if not isinstance(fps, int) or fps < 1:
         raise ValueError(f"{gym_id} no declara render_fps")
     return fps
+
+
+def nuevo_id_sesion() -> str:
+    """Id nuevo de la carpeta de una sesión (como los de los trabajos, carpeta_sesion)."""
+    return uuid.uuid4().hex
 
 
 def nombre_modelo(peticion: EntrenamientoCrear, gym: str) -> str:
@@ -269,28 +282,128 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
         """
         return esquema_ajustes(ruta_config, entorno, metodo, dashboard)
 
+    # Carpeta en .sesiones de cada sesión creada, por id de trabajo. Se recuerda también
+    # tras guardar o descartar, para responder que ya no tiene partidas esperando.
+    carpetas_sesion: dict[str, str] = {}
+    turno_sesiones = threading.Lock()
+
+    def sesion_de(id_trabajo: str) -> tuple[dict[str, Any], str]:
+        """El trabajo de una sesión y el id de su carpeta.
+
+        Raises:
+            TrabajoDesconocido: Si no existe (404).
+            OperacionNoValida: Si no es una sesión creada por esta API (409).
+        """
+        trabajo = gestor.obtener(id_trabajo)
+        with turno_sesiones:
+            carpeta = carpetas_sesion.get(id_trabajo)  # solo las sesiones de esta ruta
+        if carpeta is None:
+            raise OperacionNoValida(f"El trabajo {id_trabajo} no es una sesión")
+        return trabajo, carpeta
+
     @router.post("/sesiones", response_model=TrabajoApi, status_code=201, tags=["sesiones"])
     def crear_sesion(peticion: SesionCrear) -> dict[str, Any]:
-        """Jugar a mano o ver al experto. Se sigue por el WebSocket /api/trabajos/{id}."""
-        if peticion.modo == "manual" and peticion.entorno.value not in laboratorio["jugar_a_mano"]:
-            raise no_valida(f"{peticion.entorno.value} no se puede jugar a mano: solo "
+        """Jugar a mano o ver al experto. Se sigue por el WebSocket /api/trabajos/{id}.
+
+        Sin hueco libre, 503: una sesión no espera en la cola. Los ``argumentos`` del
+        trabajo (ArgumentosSesionApi) llevan los valores efectivos: con el experto, sus
+        partidas (las del perfil si no se piden) y su id (el congelado si no se pide).
+        """
+        entorno = peticion.entorno
+        a_mano = peticion.modo == "manual"
+        if a_mano and entorno.value not in laboratorio["jugar_a_mano"]:
+            raise no_valida(f"{entorno.value} no se puede jugar a mano: solo "
                             f"{', '.join(laboratorio['jugar_a_mano'])}")
-        if peticion.partidas is not None and peticion.partidas > laboratorio["partidas_maximas"]:
-            raise no_valida(f"Como mucho {laboratorio['partidas_maximas']} partidas")
-        if peticion.experto is not None:
-            try:
-                comprobar_referencia(biblioteca, peticion.experto, "experto", peticion.entorno)
-            except ValueError as error:
-                raise no_valida(f"experto: {error}") from error
-        raise HTTPException(status_code=501, detail=PENDIENTE_JUGAR)
+        cfg = resolver_configuracion(ruta_config, entorno)
+        demostraciones = cfg["demostraciones"]
+        partidas = experto = None
+        if not a_mano:
+            partidas = peticion.partidas or (demostraciones["partidas_train"]
+                                             + demostraciones["partidas_validacion"])
+            if partidas > laboratorio["partidas_maximas"]:
+                origen = "" if peticion.partidas else " (las del perfil)"
+                raise no_valida(f"Como mucho {laboratorio['partidas_maximas']} partidas, "
+                                f"no {partidas}{origen}")
+            if peticion.experto is not None:
+                try:
+                    comprobar_referencia(biblioteca, peticion.experto, "experto", entorno)
+                except ValueError as error:
+                    raise no_valida(f"experto: {error}") from error
+                experto = peticion.experto
+            else:
+                congelado = biblioteca.experto_por_defecto(entorno.value)
+                if congelado is None:
+                    raise no_valida(f"No hay un experto congelado válido de {entorno.value} "
+                                    "en la biblioteca: elige uno")
+                experto = congelado["id"]
+        semilla = (peticion.semilla if peticion.semilla is not None
+                   else demostraciones["semilla"])
+        publicos = ArgumentosSesionApi(
+            entorno=entorno, modo=peticion.modo, partidas=partidas, experto=experto,
+            semilla=semilla, vista=peticion.vista,
+            fps=fps_entorno(cfg["entorno"]["id"])).model_dump(mode="json")
+        carpeta = nuevo_id_sesion()
+        argumentos = {"ruta_config": str(ruta_config), "biblioteca": str(biblioteca.raiz),
+                      "calidad_jpeg": dashboard["vista"]["calidad_jpeg"],
+                      "entorno": entorno.value, "modo": peticion.modo, "partidas": partidas,
+                      "experto": experto, "semilla": semilla, "vista": peticion.vista,
+                      "sesion": carpeta,
+                      "accion_sin_tecla": (laboratorio["accion_sin_tecla"].get(entorno.value)
+                                           if a_mano else None)}
+        # Cancelarla (también al cerrar su WebSocket sin finalizar) la descarta. Manda un
+        # progreso por paso: se guarda solo el último (las partidas, en sus eventos).
+        trabajo = gestor.crear("sesion", TAREA_JUGAR, argumentos, interactivo=True,
+                               publicos=publicos,
+                               al_cancelar=lambda: borrar_sesion(biblioteca.raiz, carpeta),
+                               solo_ultimo_progreso=True)
+        with turno_sesiones:
+            carpetas_sesion[trabajo["id"]] = carpeta
+        return trabajo
 
     @router.post("/sesiones/{id_trabajo}/guardar", response_model=ResultadoGuardadoApi,
                  tags=["sesiones"])
-    def guardar_sesion(id_trabajo: str, peticion: SesionGuardar) -> dict[str, Any]:
-        """Guarda en la biblioteca las partidas elegidas, enteras, y cierra la sesión."""
-        if gestor.obtener(id_trabajo)["tipo"] != "sesion":  # 404 si no existe
-            raise OperacionNoValida(f"El trabajo {id_trabajo} no es una sesión")
-        raise HTTPException(status_code=501, detail=PENDIENTE_JUGAR)
+    def guardar_partidas(id_trabajo: str, peticion: SesionGuardar) -> dict[str, Any]:
+        """Guarda en la biblioteca las partidas elegidas, enteras, y cierra la sesión.
+
+        La sesión tiene que haber terminado (409 si sigue en marcha, o si se canceló o
+        falló: cancelarla la descarta, aunque sus partidas aún no se hayan borrado). 409
+        también si no tiene partidas esperando (ya se guardaron o se descartaron, o no
+        terminó ninguna) o se está guardando a la vez; 422 si algún índice no es de sus
+        partidas.
+        """
+        trabajo, carpeta = sesion_de(id_trabajo)
+        if trabajo["estado"] not in ESTADOS_FINALES:
+            raise OperacionNoValida("La sesión sigue en marcha: finalízala antes de guardar")
+        if trabajo["estado"] != "terminado":
+            como = "se canceló" if trabajo["estado"] == "cancelado" else "falló"
+            raise OperacionNoValida(f"La sesión {como}: sus partidas se descartaron")
+        from src.data.entornos import espacios_entorno  # noqa: PLC0415 - carga PyTorch
+
+        entorno = trabajo["argumentos"]["entorno"]
+        espacios = espacios_entorno(resolver_configuracion(ruta_config, entorno))
+        try:
+            guardado = guardar_sesion(biblioteca.raiz, carpeta, entorno, peticion.partidas,
+                                      peticion.nombre.strip(), *espacios)
+        except SesionNoDisponible as error:
+            raise OperacionNoValida(str(error)) from error
+        except ValueError as error:
+            raise no_valida(sin_ruta_biblioteca(str(error), biblioteca)) from error
+        return guardado
+
+    @router.delete("/sesiones/{id_trabajo}", status_code=204, tags=["sesiones"])
+    def descartar_sesion(id_trabajo: str) -> None:
+        """Descarta una sesión: si sigue en marcha, la cancela; si ya terminó, borra las
+        partidas que esperaban a guardarse. Descartar una ya descartada no hace nada."""
+        trabajo, carpeta = sesion_de(id_trabajo)
+        if trabajo["estado"] not in ESTADOS_FINALES:
+            try:
+                # La borra al_cancelar, cuando el proceso ha muerto: si la borrase
+                # también aquí, se pisarían.
+                gestor.cancelar(id_trabajo)
+                return
+            except OperacionNoValida:
+                pass  # terminó justo ahora: se borra aquí
+        borrar_sesion(biblioteca.raiz, carpeta)
 
     def comprobar_entrenamiento(entorno: TipoEntorno, metodo: str, ajustes: dict[str, Any],
                                 datos: list[str], cantidad: int | None,

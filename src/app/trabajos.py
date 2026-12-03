@@ -25,6 +25,10 @@ Comunicación con cada proceso, por tres tuberías de un solo sentido:
   tubería se cierra y el trabajo cuenta como fallido; los demás siguen.
 - *Imágenes* (hijo → API): JPEG en bytes, en una tubería propia para que no retrasen
   el progreso. La API guarda solo la última.
+
+La API guarda todo el progreso de cada trabajo, para reconectarse, salvo en los creados
+con ``solo_ultimo_progreso`` (las sesiones de jugar, con uno por paso), que guardan solo
+el último.
 - *Órdenes* (API → hijo): diccionarios que la tarea lee entre pasos. Las escribe un
   hilo propio de cada trabajo desde una cola en memoria: si la tarea no las lee (por
   ejemplo, en pausa) y la tubería se llena, solo espera ese hilo, nunca la API.
@@ -255,6 +259,8 @@ class _Trabajo:
     iniciado: float | None = None
     terminado: float | None = None
     progreso: list[dict[str, Any]] = field(default_factory=list)
+    solo_ultimo_progreso: bool = False  # en ``progreso``, solo el último
+    progresos: int = 0  # cuántos ha mandado, también los que ya no se guardan
     propios: list[dict[str, Any]] = field(default_factory=list)  # eventos de la tarea
     resultado: dict[str, Any] | None = None
     error: str | None = None
@@ -277,7 +283,7 @@ class _Trabajo:
         return {"id": self.id, "tipo": self.tipo, "estado": self.estado.value,
                 "argumentos": self.publicos, "interactivo": self.interactivo,
                 "creado": self.creado, "iniciado": self.iniciado,
-                "terminado": self.terminado, "progresos": len(self.progreso),
+                "terminado": self.terminado, "progresos": self.progresos,
                 "resultado": self.resultado, "error": self.error}
 
 
@@ -344,7 +350,8 @@ class GestorTrabajos:
             return [t.describir() for t in self._trabajos.values()]
 
     def historial(self, id_trabajo: str) -> list[dict[str, Any]]:
-        """Todos los mensajes de progreso del trabajo, en orden (para reconectarse).
+        """Los mensajes de progreso guardados del trabajo, en orden (para reconectarse):
+        todos o, con ``solo_ultimo_progreso``, el último.
 
         Raises:
             TrabajoDesconocido: Si no existe.
@@ -427,8 +434,8 @@ class GestorTrabajos:
                   ) -> tuple[dict[str, Any], Callable[[], None]]:
         """Foto del trabajo y, desde ese momento, sus eventos: sin huecos ni repetidos.
 
-        Para reconectarse a mitad: la foto trae el estado, todo el progreso hasta
-        ahora y la última imagen, y el observador recibe solo los eventos posteriores
+        Para reconectarse a mitad: la foto trae el estado, el progreso guardado hasta
+        ahora (todo o, con ``solo_ultimo_progreso``, el último) y la última imagen, y el observador recibe solo los eventos posteriores
         a la foto (los que ya estaban en la cola del repartidor se descartan por su
         número). Así, foto más eventos es exactamente lo que ha pasado, sin repetir
         ni perder ninguno.
@@ -484,7 +491,8 @@ class GestorTrabajos:
 
     def crear(self, tipo: str, tarea: str, argumentos: Mapping[str, Any] | None = None,
               interactivo: bool = False, publicos: Mapping[str, Any] | None = None,
-              al_cancelar: Callable[[], None] | None = None) -> dict[str, Any]:
+              al_cancelar: Callable[[], None] | None = None,
+              solo_ultimo_progreso: bool = False) -> dict[str, Any]:
         """Crea un trabajo: empieza si hay hueco y, si no, espera en la cola.
 
         Args:
@@ -500,6 +508,10 @@ class GestorTrabajos:
             al_cancelar: Función sin argumentos que se llama una vez si el usuario lo
                 cancela (cancelar), cuando ya ha terminado (sacado de la cola o con el
                 proceso muerto); no al cerrar el gestor. Si falla, se ignora.
+            solo_ultimo_progreso: Guardar solo el último progreso, en lugar de todos:
+                para los que mandan muchos y solo importa el estado actual (una sesión
+                de jugar, uno por paso). Al reconectarse, el historial trae solo ese;
+                ``progresos`` sigue contando todos los que ha mandado.
 
         Returns:
             Los datos públicos del trabajo nuevo.
@@ -518,6 +530,8 @@ class GestorTrabajos:
             raise ValueError("publicos debe ser un diccionario o None")
         if al_cancelar is not None and not callable(al_cancelar):
             raise ValueError("al_cancelar debe ser una función o None")
+        if not isinstance(solo_ultimo_progreso, bool):
+            raise ValueError("solo_ultimo_progreso debe ser true o false")
         try:
             # Una copia: si quien llama cambia su diccionario después, no cambia el trabajo.
             publicos = json.loads(json.dumps(dict(publicos or {}), allow_nan=False))
@@ -526,7 +540,8 @@ class GestorTrabajos:
         trabajo = _Trabajo(id=uuid.uuid4().hex, tipo=tipo, tarea=tarea,
                            argumentos=dict(argumentos or {}), publicos=publicos,
                            interactivo=bool(interactivo), creado=time.time(),
-                           al_cancelar=al_cancelar)
+                           al_cancelar=al_cancelar,
+                           solo_ultimo_progreso=solo_ultimo_progreso)
         with self._cerrojo:
             if self._cerrado:
                 raise RuntimeError("El gestor de trabajos está cerrado")
@@ -653,7 +668,11 @@ class GestorTrabajos:
                     break
                 if clase == "progreso":
                     with self._cerrojo:
-                        trabajo.progreso.append(contenido)
+                        trabajo.progresos += 1
+                        if trabajo.solo_ultimo_progreso:
+                            trabajo.progreso[:] = [contenido]
+                        else:
+                            trabajo.progreso.append(contenido)
                         self._encolar(trabajo, {"tipo": "progreso", "medidas": contenido})
                 elif clase == "evento":
                     with self._cerrojo:

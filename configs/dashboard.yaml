@@ -12,6 +12,12 @@ laboratorio:
   jugar_a_mano: [cartpole, mountaincar]
   # Límite de partidas por sesión al grabar con el experto.
   partidas_maximas: 1000
+  # Cada partida a mano espera a que el jugador pulse una tecla cualquiera para empezar.
+  # Después, acción mientras no pulsa ninguna, por entorno de jugar_a_mano; en los que no
+  # aparecen, la partida se para hasta que pulse una (CartPole no tiene una acción
+  # neutra). En MountainCar, 1 es no acelerar.
+  accion_sin_tecla:
+    mountaincar: 1
 
 # Vista en directo de entrenamientos y comparaciones: calidad del JPEG de cada imagen
 # (1-95, la escala de Pillow; más alta, más nítida y más pesada). Las imágenes por

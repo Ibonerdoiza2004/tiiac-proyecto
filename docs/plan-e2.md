@@ -246,12 +246,20 @@ flowchart TD
 
 **8. `laboratorio-jugar-api`**: backend de «Jugar tú» y «Ver agente».
 - Trabajador por sesión (sección 3), que cuenta para el límite de procesos.
-- Teclado en CartPole y MountainCar. En CartPole, que no tiene acción de «no hacer
-  nada», el entorno se para mientras no haya ninguna tecla pulsada y sigue al volver a
-  pulsar. En MountainCar, sin tecla se usa su acción de no acelerar (**pendiente de
-  confirmar**).
+- Teclado en CartPole y MountainCar. Cada partida empieza parada hasta que el jugador
+  pulsa una tecla cualquiera (decisión del usuario, para no tener que empezar
+  moviéndose). En CartPole, que no tiene acción de «no hacer nada», el entorno se para
+  mientras no haya ninguna tecla pulsada y sigue al volver a pulsar. En MountainCar, sin
+  tecla se usa su acción de no acelerar (`laboratorio.accion_sin_tecla` en
+  `configs/dashboard.yaml`).
 - «Ver agente»: el experto estocástico, como al grabar en la E1, en los cinco
-  entornos; cada partida con su semilla, anotada en los metadatos.
+  entornos; cada partida con su semilla, anotada en los metadatos. Las semillas salen
+  de `demostraciones.semilla` como en la grabación de la E1, así que el experto
+  congelado juega exactamente sus demostraciones. Vista opcional: sin ella, juega a
+  toda velocidad.
+- Al finalizar, las partidas esperan en `<biblioteca>/.sesiones/` y el proceso libera
+  su núcleo; guardar o descartar (`DELETE /api/sesiones/{id}`) las quita, y lo que
+  quede se borra al arrancar la API.
 - Grabar, revisar qué partidas y pares guardar, y guardarlos en la biblioteca.
 - Velocidad ×1, la del entorno. Partidas por sesión: al grabar con el experto, las
   del perfil; al jugar a mano, las que quiera el jugador, hasta que pare.

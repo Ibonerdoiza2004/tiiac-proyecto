@@ -30,13 +30,14 @@ from src.data.biblioteca import (ARCHIVO_FICHA, ARCHIVO_SUBCONJUNTO, Biblioteca,
 from src.data.demostraciones import (ARCHIVO_DEMOSTRACIONES, ARCHIVO_SPLITS,
                                      cargar_demostraciones, config_demostraciones,
                                      fuente_demostraciones, guardar_demostraciones,
-                                     resumen_demostraciones, retornos_por_partida)
+                                     resumen_demostraciones, retornos_por_partida,
+                                     semillas_grabacion)
 from src.data.entornos import espacios_entorno
 from src.data.splits import (SplitsDemostraciones, cargar_splits, comprobar_huella,
                              guardar_splits, huella_archivo, validar_splits)
 from src.data.tipos import Trayectoria, es_id_episodio
 from src.utils.archivos import turno_exclusivo
-from src.utils.seed import crear_generador, semillas_independientes, validar_semilla
+from src.utils.seed import crear_generador
 
 FORMATO_SUBCONJUNTO = "tiiac-subconjunto"
 VERSION_SUBCONJUNTO = 1
@@ -457,9 +458,8 @@ def _origenes(biblioteca: Biblioteca, elementos: Sequence[Mapping[str, Any]],
 
 
 def _semilla_splits(cfg: Mapping[str, Any]) -> int:
-    """Semilla del reparto de un combinado: la de los splits de la E1, la segunda de
-    semillas_independientes(demostraciones.semilla, 2)."""
-    return semillas_independientes(validar_semilla(config_demostraciones(cfg)["semilla"]), 2)[1]
+    """Semilla del reparto de un combinado: la de los splits de la E1 (semillas_grabacion)."""
+    return semillas_grabacion(config_demostraciones(cfg)["semilla"])[1]
 
 
 def _usa_sus_splits(elementos: Sequence[Mapping[str, Any]]) -> bool:
@@ -478,7 +478,7 @@ def preparar_datos(biblioteca: Biblioteca, ids: Sequence[str], cfg: Mapping[str,
       través de un combinado (identidades_originales, combinar_demostraciones); se
       reparten por NPZ original
       (repartir_combinado, con la proporción del perfil y la semilla de los splits de
-      la E1, la segunda de semillas_independientes(demostraciones.semilla, 2)) y se
+      la E1, la segunda de semillas_grabacion(demostraciones.semilla)) y se
       guarda en la biblioteca como conjunto combinado, con origen «dashboard». Si ya
       hay uno con las mismas partidas y el mismo reparto, se reutiliza.
 

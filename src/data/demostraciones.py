@@ -710,6 +710,21 @@ def config_demostraciones(cfg: Mapping[str, Any]) -> dict[str, Any]:
     return dict(dcfg)
 
 
+def semillas_grabacion(semilla: int) -> tuple[int, int]:
+    """Las dos semillas que salen de demostraciones.semilla: la de la serie de partidas y
+    la del reparto en train y validación.
+
+    La partida i de la serie usa ``semilla_partida(serie, i)`` (src/utils/seed.py), la
+    misma que en generar_dataset; así, una sesión del dashboard con la misma semilla y
+    el mismo experto juega las mismas partidas que la grabación de la E1.
+
+    Raises:
+        ValueError: Si la semilla no es válida.
+    """
+    serie, reparto = semillas_independientes(validar_semilla(semilla), 2)
+    return serie, reparto
+
+
 def generar_dataset(cfg: Mapping[str, Any], politica: Politica, directorio: str | Path,
                     metadatos: Mapping[str, object]) -> dict[str, Any]:
     """Graba las demostraciones de la configuración, las guarda y crea sus splits.
@@ -746,7 +761,7 @@ def generar_dataset(cfg: Mapping[str, Any], politica: Politica, directorio: str 
         raise ValueError("metadatos debe ser un diccionario sin la clave grabacion, "
                          "que añade generar_dataset")
     semilla = validar_semilla(dcfg["semilla"])
-    semilla_partidas, semilla_splits = semillas_independientes(semilla, 2)
+    semilla_partidas, semilla_splits = semillas_grabacion(semilla)
     total = dcfg["partidas_train"] + dcfg["partidas_validacion"]
     entorno = crear_entorno(dict(cfg), None)
     try:

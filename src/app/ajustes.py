@@ -58,6 +58,11 @@ def cargar_dashboard(ruta: Path) -> dict[str, Any]:
         raise ValueError(f"{ruta}: laboratorio.jugar_a_mano solo admite {sorted(validos)}")
     if not es_entero(laboratorio.get("partidas_maximas")) or laboratorio["partidas_maximas"] < 1:
         raise ValueError(f"{ruta}: laboratorio.partidas_maximas debe ser un entero positivo")
+    sin_tecla = laboratorio.get("accion_sin_tecla")
+    if (not isinstance(sin_tecla, dict) or not set(sin_tecla) <= set(jugar_a_mano)
+            or not all(es_entero(a) and a >= 0 for a in sin_tecla.values())):
+        raise ValueError(f"{ruta}: laboratorio.accion_sin_tecla debe dar una acción (entero no "
+                         "negativo) a entornos de jugar_a_mano")
     try:
         comprobar_calidad(datos["vista"].get("calidad_jpeg"))
     except ValueError as error:

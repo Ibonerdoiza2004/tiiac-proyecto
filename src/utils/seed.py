@@ -154,6 +154,30 @@ def semillas_independientes(semilla: int, cantidad: int) -> list[int]:
     return [int(hija.generate_state(1)[0]) for hija in hijas]
 
 
+def semilla_partida(semilla: int, indice: int) -> int:
+    """La semilla de la partida ``indice`` de una serie, sin saber cuántas habrá.
+
+    Es la misma que ``semillas_independientes(semilla, n)[indice]`` para cualquier n
+    mayor que indice (SeedSequence da a cada hija la misma clave, su posición), así que
+    sirve para jugar a mano, donde no se sabe de antemano cuántas partidas habrá.
+
+    Args:
+        semilla: Semilla de la serie, entero no negativo.
+        indice: Posición de la partida, desde 0.
+
+    Returns:
+        Un entero no negativo.
+
+    Raises:
+        ValueError: Si la semilla o el índice no son válidos.
+    """
+    base = validar_semilla(semilla)
+    if not es_entero(indice) or indice < 0:
+        raise ValueError(f"indice debe ser un entero no negativo, no {indice!r}")
+    hija = np.random.SeedSequence(base, spawn_key=(int(indice),))
+    return int(hija.generate_state(1)[0])
+
+
 USOS_REPETICION = ("modelo", "pares", "entornos", "evaluacion")
 
 
