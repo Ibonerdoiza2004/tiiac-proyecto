@@ -1,7 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Pruebas de punta a punta contra el servidor de desarrollo de Vite. Cuando exista el
-// backend, las que lo necesiten se lanzarán contra la imagen de Docker.
+// Pruebas de punta a punta contra el servidor de desarrollo de Vite con el backend simulado.
 const PUERTO = 5173;
 
 export default defineConfig({
@@ -17,7 +16,9 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
+    // Con el backend simulado: las pruebas no necesitan Python ni la biblioteca.
     command: `npm run dev -- --host 127.0.0.1 --port ${PUERTO}`,
+    env: { VITE_API: 'simulado' },
     url: `http://127.0.0.1:${PUERTO}`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

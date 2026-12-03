@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ESTADOS_CONEXION } from '../api/websocket.js';
-import { crearServidorTrabajosSimulado } from './trabajos.js';
+import { CIERRE_NORMAL, ORDENES_POR_TIPO, crearServidorTrabajosSimulado } from './trabajos.js';
 
 const INTERVALO = 100;
 
@@ -177,5 +177,131 @@ describe('servidor de trabajos simulado', () => {
     await vi.advanceTimersByTimeAsync(INTERVALO);
     expect(c.alEstado.mock.calls.at(-1)[0]).toMatchObject({ estado: 'fallido', error: 'se rompió' });
     expect(servidor.obtener(id).estado).toBe('fallido');
+  });
+});
+
+describe('servidor de trabajos simulado: lo que comparte con el real', () => {
+  const cierres = (c) => c.alCambiarEstado.mock.calls.filter(([e]) => e === ESTADOS_CONEXION.CERRADA).map(([, cierre]) => cierre);
+
+  it('cierra con 1000 al terminar y con 4404 si el trabajo no existe', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { id } = servidor.crear('comparacion', {}, contador(1).crearTarea);
+    const c = seguidor();
+    servidor.seguir(id, c);
+    await vi.advanceTimersByTimeAsync(INTERVALO);
+    expect(cierres(c)).toEqual([{ codigo: CIERRE_NORMAL, error: null }]);
+    const nadie = seguidor();
+    servidor.seguir('nada', nadie);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cierres(nadie)).toEqual([{ codigo: 4404, error: 'No existe el trabajo nada' }]);
+  });
+
+  it('manda los eventos propios en directo y en el historial', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { id } = servidor.crear('sesion', {}, (canal) => ({ paso: () => canal.evento('partida_terminada', { partida: { indice: 0 } }) }));
+    const c = { ...seguidor(), alEvento: vi.fn() };
+    servidor.seguir(id, c);
+    await vi.advanceTimersByTimeAsync(INTERVALO);
+    expect(c.alEvento).toHaveBeenCalledWith({ tipo: 'partida_terminada', partida: { indice: 0 } });
+    const otro = seguidor();
+    servidor.seguir(id, otro);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(otro.alHistorial.mock.calls[0][0].eventos).toEqual([{ tipo: 'partida_terminada', partida: { indice: 0 } }]);
+  });
+
+  it('con soloUltimoProgreso el historial trae solo el último, y progresos los cuenta todos', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { id } = servidor.crear('sesion', {}, contador(10).crearTarea, { soloUltimoProgreso: true });
+    await vi.advanceTimersByTimeAsync(INTERVALO * 3);
+    const c = seguidor();
+    servidor.seguir(id, c);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.alHistorial.mock.calls[0][0].progreso).toEqual([{ n: 3 }]);
+    expect(c.alEstado.mock.calls[0][0].progresos).toBe(3);
+  });
+
+  it('cada tipo de trabajo admite sus órdenes; las demás dan un error sin cortar', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { crearTarea, ordenes } = contador(10);
+    const { id } = servidor.crear('sesion', {}, crearTarea);
+    const c = seguidor();
+    const seguido = servidor.seguir(id, c);
+    await vi.advanceTimersByTimeAsync(0);
+    seguido.ordenar({ tipo: 'empezar' });
+    seguido.ordenar({ tipo: 'accion', accion: 1 });
+    seguido.ordenar({ tipo: 'vista', activa: true });
+    expect(ordenes).toEqual([{ tipo: 'empezar' }, { tipo: 'accion', accion: 1 }]);
+    expect(c.alError.mock.calls[0][0].message).toMatch(/Orden «vista» no válida para un trabajo de tipo sesion/);
+    expect(c.alCambiarEstado).not.toHaveBeenCalledWith(ESTADOS_CONEXION.CERRADA, expect.anything());
+    expect(Object.keys(ORDENES_POR_TIPO)).toEqual(['sesion', 'entrenamiento', 'comparacion']);
+  });
+
+  it('una sesión interactiva se cancela al cerrar la última conexión que la sigue', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const alCancelar = vi.fn();
+    const { id } = servidor.crear('sesion', {}, contador(10).crearTarea, { interactivo: true, alCancelar });
+    const a = servidor.seguir(id, seguidor());
+    const b = servidor.seguir(id, seguidor());
+    await vi.advanceTimersByTimeAsync(0);
+    a.cerrar();
+    expect(servidor.obtener(id).estado).toBe('en_marcha');
+    b.cerrar();
+    expect(servidor.obtener(id).estado).toBe('cancelado');
+    expect(alCancelar).toHaveBeenCalledOnce();
+  });
+
+  it('cerrar un trabajo no interactivo no lo para', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { id } = servidor.crear('entrenamiento', {}, contador(10).crearTarea);
+    const seguido = servidor.seguir(id, seguidor());
+    await vi.advanceTimersByTimeAsync(0);
+    seguido.cerrar();
+    expect(servidor.obtener(id).estado).toBe('en_marcha');
+  });
+
+  it('cancelar desde el servidor llama a alCancelar una vez; un trabajo terminado no se cancela', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const alCancelar = vi.fn();
+    const { id } = servidor.crear('sesion', {}, contador(10).crearTarea, { alCancelar });
+    expect(servidor.cancelar(id)).toBe(true);
+    expect(servidor.cancelar(id)).toBe(false);
+    expect(servidor.cancelar('nada')).toBe(false);
+    expect(alCancelar).toHaveBeenCalledOnce();
+    const terminado = servidor.crear('sesion', {}, contador(1).crearTarea);
+    await vi.advanceTimersByTimeAsync(INTERVALO);
+    expect(servidor.cancelar(terminado.id)).toBe(false);
+  });
+
+  it('cada trabajo puede ir a su propio ritmo', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { id } = servidor.crear('sesion', {}, contador(100).crearTarea, { intervalo: INTERVALO / 4 });
+    await vi.advanceTimersByTimeAsync(INTERVALO);
+    expect(servidor.obtener(id).progresos).toBe(4);
+  });
+
+  it('lo que manda la tarea tras terminar no llega a nadie', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    let canal;
+    const { id } = servidor.crear('sesion', {}, (c) => {
+      canal = c;
+      return { paso: () => {} };
+    });
+    canal.terminar({ partidas: [] });
+    canal.progreso({ n: 1 });
+    canal.evento('partida_terminada', {});
+    canal.fallar('tarde');
+    expect(servidor.obtener(id)).toMatchObject({ estado: 'terminado', progresos: 0, error: null });
+  });
+
+  it('conectando hasta que abre', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { id } = servidor.crear('sesion', {}, contador(10).crearTarea);
+    const seguido = servidor.seguir(id, seguidor());
+    expect(seguido.conectando()).toBe(true);
+    expect(seguido.pausar()).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seguido.conectando()).toBe(false);
+    seguido.cerrar();
+    expect(seguido.conectando()).toBe(false);
   });
 });

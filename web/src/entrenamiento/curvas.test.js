@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { agregarProgreso, formatearNumero, nombreMedida, trazo } from './curvas.js';
+import { agregarProgreso, formatearNumero, nombreMedida, ordenarMedidas, trazo } from './curvas.js';
+import { medidasDe } from './useEntrenamiento.js';
 
 describe('agregarProgreso', () => {
   it('añade un punto por medida sin tocar las series que recibe', () => {
@@ -53,7 +54,8 @@ describe('trazo', () => {
 
 describe('textos', () => {
   it.each([
-    ['retorno_medio', 'Retorno medio'], ['perdida_validacion', 'Pérdida en validación'],
+    ['evaluacion/retorno_medio', 'Retorno de evaluación'], ['bc/val/perdida', 'Pérdida en validación'],
+    ['trpo/retorno_real_medio', 'Retorno medio al entrenar'],
     ['discriminador/aciertos', 'Discriminador · aciertos'], ['kl_media', 'Kl media'],
     ['constructor', 'Constructor'],
   ])('%s se llama «%s»', (medida, nombre) => {
@@ -64,4 +66,26 @@ describe('textos', () => {
     '%f se escribe %s', (valor, texto) => {
       expect(formatearNumero(valor)).toBe(texto);
     });
+});
+
+describe('medidas de un progreso real', () => {
+  // Último progreso de un experto de CartPole de la API real (src/training/trabajadores.py).
+  const REAL = { paso: 30000, iteracion: 6, 'trpo/pasos': 30000, 'trpo/partidas': 34,
+    'trpo/retorno_real_medio': 132.9, 'trpo/longitud_media': 132.9, 'evaluacion/retorno_medio': 229.2,
+    'evaluacion/retorno_desviacion': 99.3, 'evaluacion/longitud_media': 229.2, 'evaluacion/iteracion': 6,
+    'evaluacion/pasos': 30000 };
+
+  it('medidasDe quita las que solo dicen en qué punto va', () => {
+    expect(Object.keys(medidasDe(REAL))).toEqual(['trpo/partidas', 'trpo/retorno_real_medio', 'trpo/longitud_media',
+      'evaluacion/retorno_medio', 'evaluacion/retorno_desviacion', 'evaluacion/longitud_media']);
+    expect(medidasDe({ paso: 3, epoca: 3, 'bc/train/perdida': 0.5 })).toEqual({ 'bc/train/perdida': 0.5 });
+    expect(medidasDe(undefined)).toEqual({});
+  });
+
+  it('ordenarMedidas pone primero las conocidas, en su orden, y deja las demás como llegaron', () => {
+    expect(ordenarMedidas(Object.keys(medidasDe(REAL)))).toEqual(['trpo/retorno_real_medio', 'trpo/longitud_media',
+      'evaluacion/retorno_medio', 'trpo/partidas', 'evaluacion/retorno_desviacion', 'evaluacion/longitud_media']);
+    expect(ordenarMedidas(['z', 'bc/val/perdida', 'a', 'bc/train/perdida'])).toEqual(['bc/train/perdida',
+      'bc/val/perdida', 'z', 'a']);
+  });
 });

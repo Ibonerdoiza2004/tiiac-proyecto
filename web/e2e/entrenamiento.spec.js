@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-// Con el backend simulado (VITE_API sin definir): las curvas son inventadas, pero los
-// hiperparámetros son los de configs/ y el recorrido de la interfaz es el real.
+// Con el backend simulado (VITE_API=simulado): las curvas son inventadas, pero los
+// hiperparámetros son los de configs/ y el recorrido de la interfaz y el protocolo de
+// trabajos son los reales.
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -40,7 +41,7 @@ test('entrenar BC con lo grabado jugando, pausar, reanudar y finalizar', async (
   await imitar.getByRole('button', { name: 'Reanudar' }).click();
   await expect(imitar.getByRole('status')).toHaveText('Entrenando');
   await imitar.getByRole('button', { name: 'Finalizar' }).click();
-  await expect(imitar.getByText(/Modelo guardado en la biblioteca: «bc_cartpole_1» \(incompleto/)).toBeVisible();
+  await expect(imitar.getByText(/Modelo guardado en la biblioteca: «BC · CartPole · [^»]+» \(incompleto/)).toBeVisible();
   await expect(selector).toBeEnabled();
 });
 
@@ -57,7 +58,7 @@ test('entrenar el experto con la vista encendida y apagarla en marcha', async ({
   expect(await imagen.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
   await explorar.getByRole('checkbox', { name: 'Ver las partidas del entrenamiento' }).uncheck();
   await expect(imagen).toHaveCount(0);
-  await expect(explorar.getByText(/Modelo guardado en la biblioteca: «experto_mountaincar_1»/))
+  await expect(explorar.getByText(/Modelo guardado en la biblioteca: «Experto · MountainCar/))
     .toBeVisible({ timeout: 15_000 });
 });
 
@@ -68,4 +69,21 @@ test('no deja entrenar sin datos ni con valores que no valen', async ({ page }) 
   await expect(imitar.getByText('Elige al menos un conjunto de demostraciones.')).toBeVisible();
   await expect(imitar.getByText('Tiene que ser como mínimo 1.')).toBeVisible();
   await expect(imitar.getByRole('progressbar')).toHaveCount(0);
+});
+
+test('BC con el conjunto congelado y 3 partidas de train, cancelando con confirmación', async ({ page }) => {
+  const imitar = panel(page, 'Entrenar e imitar');
+  await imitar.getByRole('button', { name: 'BC', exact: true }).click();
+  await imitar.getByRole('checkbox', { name: /experto congelado/ }).check();
+  await expect(imitar.getByText(/Este conjunto tiene 10 de train/)).toBeVisible();
+  await imitar.getByLabel('Partidas de train').fill('3');
+  await imitar.getByText('Partidas de train en su orden, con su retorno').click();
+  await expect(imitar.getByText(/se usa/)).toHaveCount(3);
+  await imitar.getByRole('button', { name: 'Entrenar BC' }).click();
+  await expect(imitar.getByRole('status')).toHaveText('Entrenando');
+  await imitar.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(imitar.getByText(/no se puede deshacer/)).toBeVisible();
+  await imitar.getByRole('button', { name: 'Sí, cancelar' }).click();
+  await expect(imitar.getByRole('status')).toHaveText('Cancelado');
+  await expect(imitar.getByText('Entrenamiento cancelado: no se ha guardado nada.')).toBeVisible();
 });

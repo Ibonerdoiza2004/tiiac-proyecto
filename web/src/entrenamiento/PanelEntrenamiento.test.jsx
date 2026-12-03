@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiEntrenamientoConSocket } from '../pruebas/apiConSocket.js';
+import { apiEntrenamientoConSocket, mensajes, trabajoDePrueba } from '../pruebas/apiConSocket.js';
 import { crearAlmacen } from '../simulado/almacen.js';
+import { crearApiBibliotecaSimulada } from '../simulado/biblioteca.js';
 import { INTERVALO_SIMULADO_MS, crearApiEntrenamientoSimulada } from '../simulado/entrenamiento.js';
 import PanelEntrenamiento from './PanelEntrenamiento.jsx';
 import { ESPERA_CREAR_MS, ESPERA_FIN_ENTRENO_MS } from './useEntrenamiento.js';
@@ -242,6 +243,82 @@ describe('formulario', () => {
   });
 });
 
+describe('cantidad de partidas de train', () => {
+  it('con un conjunto con reparto enseña sus partidas de train y envía la cantidad', async () => {
+    const api = simulada();
+    await montar(api);
+    fireEvent.click(screen.getByRole('checkbox', { name: /experto congelado/ }));
+    await avanzar(0);
+    expect(screen.getByText(/Este conjunto tiene 10 de train/)).toBeInTheDocument();
+    const lista = screen.getByText('Partidas de train en su orden, con su retorno').closest('details');
+    expect(within(lista).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(lista).getAllByText(/se usa/)).toHaveLength(10);
+    escribir(screen.getByLabelText('Partidas de train'), '3');
+    expect(within(lista).getAllByText(/se usa/)).toHaveLength(3);
+    await pulsar(boton('Entrenar GAIL'));
+    expect(api.crear.mock.calls[0][0]).toMatchObject({ datos: ['congelado-cartpole'], cantidad: 3 });
+  });
+
+  it.each(['0', '11', '2.5'])('no deja empezar con %j partidas de un conjunto de 10 de train', async (texto) => {
+    const api = simulada();
+    await montar(api);
+    fireEvent.click(screen.getByRole('checkbox', { name: /experto congelado/ }));
+    await avanzar(0);
+    escribir(screen.getByLabelText('Partidas de train'), texto);
+    await pulsar(boton('Entrenar GAIL'));
+    expect(api.crear).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('entre 1 y 10');
+  });
+
+  it('con un conjunto y un subconjunto no limita la cantidad con las partidas del primero', async () => {
+    const almacen = crearAlmacen();
+    const api = simulada({ almacen });
+    await crearApiBibliotecaSimulada({ almacen }).crearSubconjunto({ conjunto: 'congelado-cartpole',
+      partidas: [0, 1, 2], nombre: 'tres' });
+    await montar(api);
+    fireEvent.click(screen.getByRole('checkbox', { name: /experto congelado/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /tres/ }));
+    await avanzar(0);
+    expect(screen.queryByText(/Este conjunto tiene/)).toBeNull();
+    expect(screen.getByText(/se reparten en train y validación al entrenar/)).toBeInTheDocument();
+    escribir(screen.getByLabelText('Partidas de train'), '11');
+    await pulsar(boton('Entrenar GAIL'));
+    // No hay máximo en la interfaz: lo comprueba el servidor (aquí, 10 de train).
+    expect(api.crear.mock.calls[0][0]).toMatchObject({ cantidad: 11 });
+  });
+
+  it('vacía no se envía: se usan todas', async () => {
+    const api = simulada();
+    await montar(api);
+    fireEvent.click(screen.getByRole('checkbox', { name: /experto congelado/ }));
+    await pulsar(boton('Entrenar GAIL'));
+    expect(api.crear.mock.calls[0][0]).not.toHaveProperty('cantidad');
+  });
+
+  it('con datos sin reparto avisa de que lo comprueba el servidor', async () => {
+    const doble = apiEntrenamientoConSocket();
+    await montar(doble.api);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Demos/ }));
+    await avanzar(0);
+    expect(screen.getByText(/se reparten en train y validación al entrenar/)).toBeInTheDocument();
+    escribir(screen.getByLabelText('Partidas de train'), '50');
+    await pulsar(boton('Entrenar GAIL'));
+    expect(doble.http.enviar.mock.calls[0][1]).toMatchObject({ cantidad: 50 });
+  });
+
+  it('no se puede elegir un conjunto no válido', async () => {
+    const doble = apiEntrenamientoConSocket();
+    doble.http.obtener.mockImplementation(async (ruta) => (ruta === '/biblioteca/demostraciones'
+      ? [{ id: 'r', nombre: 'Rotas', tipo: 'conjunto', partidas: null, pares: null, fuente: null, valido: false,
+        motivo: 'falta el NPZ' }]
+      : ruta === '/entrenamientos/cortados' ? [] : { metodo: 'gail', duracion: { unidad: 'iteraciones', total: 20 },
+        secciones: [] }));
+    await montar(doble.api);
+    expect(screen.getByRole('checkbox', { name: /Rotas/ })).toBeDisabled();
+    expect(screen.getByText('no válido: falta el NPZ')).toBeInTheDocument();
+  });
+});
+
 describe('en marcha', () => {
   it('muestra el progreso y la curva, se pausa, se reanuda y termina solo', async () => {
     const api = simulada();
@@ -254,10 +331,7 @@ describe('en marcha', () => {
     expect(screen.getByRole('img', { name: /Recompensa de GAIL: 5 puntos/ })).toBeInTheDocument();
     expect(boton('BC')).toBeDisabled();
 
-    fireEvent.click(boton('Pausar'));
-    expect(screen.getByRole('status')).toHaveTextContent('Pausando…');
-    expect(boton('Pausar')).toBeDisabled();
-    await avanzar(0);
+    await pulsar(boton('Pausar'));
     expect(screen.getByRole('status')).toHaveTextContent('Pausado');
     await avanzar(INTERVALO_SIMULADO_MS * 10);
     expect(screen.getByText('5 / 20 iteraciones · 25 %')).toBeInTheDocument();
@@ -265,7 +339,7 @@ describe('en marcha', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Entrenando');
 
     await avanzar(INTERVALO_SIMULADO_MS * 20);
-    expect(screen.getByText(/Modelo guardado en la biblioteca: «gail_cartpole_1»\./)).toBeInTheDocument();
+    expect(screen.getByText(/Modelo guardado en la biblioteca: «GAIL · CartPole · [\d/: ]+»\./)).toBeInTheDocument();
     expect(screen.getByText('20 / 20 iteraciones · 100 %')).toBeInTheDocument();
     expect(ocupado).toHaveBeenLastCalledWith(false);
     expect(boton('BC')).toBeDisabled();
@@ -279,10 +353,29 @@ describe('en marcha', () => {
     const api = simulada();
     await empezarGail(api);
     await avanzar(INTERVALO_SIMULADO_MS * 2);
-    fireEvent.click(boton('Finalizar'));
-    expect(screen.getByRole('status')).toHaveTextContent('Terminando…');
-    await avanzar(0);
-    expect(screen.getByText(/«gail_cartpole_1» \(incompleto: se finalizó antes de tiempo\)/)).toBeInTheDocument();
+    await pulsar(boton('Finalizar'));
+    expect(screen.getByText(/» \(incompleto: se finalizó antes de tiempo\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Regresión: el final llegaba durante el envío y aun así se esperaba la confirmación.
+    await avanzar(ESPERA_FIN_ENTRENO_MS);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('cancelar pide confirmación, avisa de que se pierde y no guarda nada', async () => {
+    const almacen = crearAlmacen();
+    const api = simulada({ almacen });
+    const ocupado = await empezarGail(api);
+    await avanzar(INTERVALO_SIMULADO_MS);
+    await pulsar(boton('Cancelar'));
+    expect(screen.getByText(/Cancelar descarta lo entrenado y no se puede deshacer/)).toBeInTheDocument();
+    await pulsar(boton('No'));
+    expect(boton('Cancelar')).toBeInTheDocument();
+    await pulsar(boton('Cancelar'));
+    await pulsar(boton('Sí, cancelar'));
+    expect(screen.getByRole('status')).toHaveTextContent('Cancelado');
+    expect(screen.getByRole('alert')).toHaveTextContent('Entrenamiento cancelado: no se ha guardado nada.');
+    expect(ocupado).toHaveBeenLastCalledWith(false);
+    expect(almacen.modelos).toEqual([]);
   });
 
   it('la vista se enciende y se apaga en marcha', async () => {
@@ -307,9 +400,10 @@ describe('en marcha', () => {
     await avanzar(INTERVALO_SIMULADO_MS * 2);
     expect(screen.queryByRole('checkbox', { name: /Ver las partidas/ })).toBeNull();
     const medida = screen.getByRole('combobox', { name: 'Medida' });
+    // Ni paso ni epoca son medidas.
     expect(within(medida).getAllByRole('option').map((o) => o.textContent))
       .toEqual(['Pérdida en train', 'Pérdida en validación']);
-    fireEvent.change(medida, { target: { value: 'perdida_validacion' } });
+    fireEvent.change(medida, { target: { value: 'bc/val/perdida' } });
     expect(screen.getByRole('img', { name: /Pérdida en validación/ })).toBeInTheDocument();
   });
 
@@ -323,8 +417,77 @@ describe('en marcha', () => {
   });
 });
 
-describe('conexión perdida', () => {
+describe('entrenamientos cortados', () => {
+  const cortado = (extra = {}) => ({ id: 'cor-1', valido: true, motivo: null, metodo: 'gail', checkpoint: true,
+    actualizado: 1_764_000_000, argumentos: { entorno: 'cartpole', metodo: 'gail', nombre: 'GAIL de ayer', ajustes: {},
+      datos: ['congelado-cartpole'], cantidad: 10, semilla: 0, vista: false, wandb: false, grupo: null,
+      en_curso: 'cor-1' }, ...extra });
+
+  it('salen en su panel, se reanudan y siguen como un entrenamiento', async () => {
+    const almacen = crearAlmacen();
+    almacen.cortados.push(cortado(), cortado({ id: 'exp', metodo: 'experto',
+      argumentos: { ...cortado().argumentos, metodo: 'experto', nombre: 'Experto de ayer' } }));
+    const api = simulada({ almacen });
+    const ocupado = await montar(api);
+    expect(screen.getByText('GAIL de ayer')).toBeInTheDocument();
+    expect(screen.queryByText('Experto de ayer')).toBeNull();
+    expect(screen.getByText(/GAIL · desde su último checkpoint/)).toBeInTheDocument();
+    await pulsar(boton('Reanudar'));
+    expect(ocupado).toHaveBeenLastCalledWith(true);
+    await avanzar(INTERVALO_SIMULADO_MS * 2);
+    expect(screen.getByText('GAIL de ayer')).toBeInTheDocument();
+    expect(screen.getByText('2 / 20 iteraciones · 10 %')).toBeInTheDocument();
+  });
+
+  it('al reanudar uno con ajustes cambiados, el total sale de sus ajustes', async () => {
+    const almacen = crearAlmacen();
+    almacen.cortados.push(cortado({ argumentos: { ...cortado().argumentos, ajustes: { gail: { iteraciones: 40 } } } }));
+    const api = simulada({ almacen });
+    await montar(api);
+    await pulsar(boton('Reanudar'));
+    await avanzar(INTERVALO_SIMULADO_MS * 2);
+    expect(screen.getByText('2 / 40 iteraciones · 5 %')).toBeInTheDocument();
+  });
+
+  it('descartar pide confirmación y lo quita de la lista', async () => {
+    const almacen = crearAlmacen();
+    almacen.cortados.push(cortado({ checkpoint: false }));
+    const api = simulada({ almacen });
+    await montar(api);
+    expect(screen.getByText(/desde el principio/)).toBeInTheDocument();
+    await pulsar(boton('Descartar'));
+    expect(screen.getByText('Se borra lo entrenado y no se puede deshacer.')).toBeInTheDocument();
+    await pulsar(boton('Sí, descartar'));
+    expect(screen.queryByText('GAIL de ayer')).toBeNull();
+    expect(almacen.cortados).toEqual([]);
+  });
+
+  it('uno que no se puede leer se puede descartar pero no reanudar', async () => {
+    const almacen = crearAlmacen();
+    almacen.cortados.push(cortado({ valido: false, motivo: 'argumentos.json dañado', metodo: null, argumentos: null }));
+    const api = simulada({ almacen });
+    await montar(api);
+    expect(screen.getByText(/no se puede reanudar: argumentos.json dañado/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reanudar' })).toBeNull();
+    expect(boton('Descartar')).toBeEnabled();
+  });
+
+  it('un error al descartar se muestra', async () => {
+    const almacen = crearAlmacen();
+    almacen.cortados.push(cortado());
+    const api = simulada({ almacen });
+    api.descartarCortado = vi.fn().mockRejectedValue(new Error('Está en uso'));
+    await montar(api);
+    await pulsar(boton('Descartar'));
+    await pulsar(boton('Sí, descartar'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Está en uso');
+  });
+});
+
+describe('protocolo de trabajos', () => {
   const PERDIDA = 'Se perdió la conexión con el servidor';
+  const TRABAJO = trabajoDePrueba('e1', 'entrenamiento', { entorno: 'cartpole', metodo: 'gail', nombre: 'GAIL 1',
+    vista: false });
 
   async function enMarcha() {
     const doble = apiEntrenamientoConSocket();
@@ -332,98 +495,169 @@ describe('conexión perdida', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Demos/ }));
     await pulsar(boton('Entrenar GAIL'));
     const socket = doble.sockets[0];
-    act(() => socket.abrir());
+    act(() => {
+      socket.abrir();
+      socket.recibir(mensajes.estado(TRABAJO, 'en_marcha'));
+      socket.recibir(mensajes.historial());
+    });
     return { ...doble, socket, ocupado };
   }
 
-  function liberado(ocupado, texto) {
+  function desconectado(ocupado, texto) {
     expect(screen.getByRole('alert')).toHaveTextContent(texto);
-    expect(screen.getByRole('status')).toHaveTextContent('Terminado');
-    expect(boton('Nuevo entrenamiento')).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Sin conexión');
+    expect(boton('Reconectar')).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Finalizar' })).toBeNull();
     expect(ocupado).toHaveBeenLastCalledWith(false);
   }
 
-  it.each([['entrenando', false], ['terminando', true]])('si se cierra %s, libera el panel',
+  it('sigue el trabajo por /api/trabajos/{id}', async () => {
+    const { socket, http } = await enMarcha();
+    expect(socket.url).toMatch(/\/api\/trabajos\/e1$/);
+    expect(http.enviar.mock.calls[0][0]).toBe('/entrenamientos');
+  });
+
+  it('el progreso es {paso, iteracion, medidas por sección} y paso e iteración no son curvas', async () => {
+    const { socket } = await enMarcha();
+    act(() => socket.recibir(mensajes.progreso({ paso: 3, iteracion: 3, 'trpo/recompensa_gail_media': 0.4,
+      'evaluacion/iteracion': 3 })));
+    expect(screen.getByText('3 / 20 iteraciones · 15 %')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Recompensa de GAIL: 1 puntos/ })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Medida' })).toBeNull();
+  });
+
+  it('en cola lo dice y no deja pausar ni finalizar', async () => {
+    const { socket } = await enMarcha();
+    act(() => socket.recibir(mensajes.estado(TRABAJO, 'en_cola')));
+    expect(screen.getByRole('status')).toHaveTextContent('En cola: esperando un hueco libre');
+    expect(boton('Pausar')).toBeDisabled();
+    expect(boton('Finalizar')).toBeDisabled();
+    expect(boton('Cancelar')).toBeEnabled();
+  });
+
+  it('las órdenes van por el socket y el estado lo confirma el servidor', async () => {
+    const { socket } = await enMarcha();
+    await pulsar(boton('Pausar'));
+    expect(screen.getByRole('status')).toHaveTextContent('Pausando…');
+    act(() => socket.recibir(mensajes.estado(TRABAJO, 'pausado')));
+    expect(screen.getByRole('status')).toHaveTextContent('Pausado');
+    await pulsar(boton('Reanudar'));
+    act(() => socket.recibir(mensajes.estado(TRABAJO, 'en_marcha')));
+    await pulsar(screen.getByRole('checkbox', { name: 'Ver las partidas del entrenamiento' }));
+    await pulsar(boton('Cancelar'));
+    await pulsar(boton('Sí, cancelar'));
+    expect(socket.enviados).toEqual([{ tipo: 'pausar' }, { tipo: 'reanudar' }, { tipo: 'vista', activa: true },
+      { tipo: 'cancelar' }]);
+  });
+
+  it('el resultado llega en el último estado y el cierre normal no es una desconexión', async () => {
+    const { socket, ocupado } = await enMarcha();
+    act(() => {
+      socket.recibir(mensajes.estado(TRABAJO, 'terminado', { resultado: { modelo: { id: 'm1', nombre: 'GAIL 1',
+        incompleto: false }, semilla: 0, resumen: {} } }));
+      socket.caer(1000);
+    });
+    expect(screen.getByText('Modelo guardado en la biblioteca: «GAIL 1».')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(ocupado).toHaveBeenLastCalledWith(false);
+  });
+
+  it('si falla, lo dice y remite a los cortados', async () => {
+    const { socket } = await enMarcha();
+    act(() => {
+      socket.recibir(mensajes.estado(TRABAJO, 'fallido', { error: 'Sin memoria.' }));
+      socket.caer(1000);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Falló');
+    expect(screen.getByRole('alert')).toHaveTextContent('Sin memoria. El entrenamiento falló. Lo entrenado hasta el último checkpoint aparece en «Entrenamientos cortados».');
+  });
+
+  it.each([['entrenando', false], ['terminando', true]])('si se cierra %s, queda desconectado y conserva la curva',
     async (_, terminando) => {
       const { socket, ocupado } = await enMarcha();
-      act(() => socket.recibir({ tipo: 'progreso', paso: 3, medidas: { m: 1 } }));
+      act(() => socket.recibir(mensajes.progreso({ paso: 3, iteracion: 3, m: 1 })));
       if (terminando) {
         await pulsar(boton('Finalizar'));
       }
       act(() => socket.caer());
-      liberado(ocupado, PERDIDA);
-      // La curva de lo que llegó se conserva.
+      desconectado(ocupado, PERDIDA);
       expect(screen.getByRole('img', { name: /M: 1 puntos/ })).toBeInTheDocument();
     });
 
-  it.each([['Pausar', 'pausar'], ['Finalizar', 'finalizar']])(
-    'la orden %s mientras el socket aún conecta avisa sin liberar el panel', async (orden, tipo) => {
+  it('reconectar trae el historial sin repetir puntos', async () => {
+    const { socket, sockets, ocupado } = await enMarcha();
+    act(() => {
+      socket.recibir(mensajes.progreso({ paso: 1, iteracion: 1, m: 1 }));
+      socket.caer();
+    });
+    await pulsar(boton('Reconectar'));
+    const nuevo = sockets.at(-1);
+    expect(nuevo).not.toBe(socket);
+    act(() => {
+      nuevo.abrir();
+      nuevo.recibir(mensajes.estado(TRABAJO, 'en_marcha'));
+      nuevo.recibir(mensajes.historial([{ paso: 1, iteracion: 1, m: 1 }, { paso: 2, iteracion: 2, m: 2 }]));
+    });
+    expect(screen.getByRole('img', { name: /M: 2 puntos/ })).toBeInTheDocument();
+    expect(screen.getByText('2 / 20 iteraciones · 10 %')).toBeInTheDocument();
+    expect(ocupado).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('si el trabajo ya no existe (4404) lo dice sin ofrecer reconectar', async () => {
+    const { socket } = await enMarcha();
+    act(() => {
+      socket.recibir(mensajes.error('No existe el trabajo e1'));
+      socket.caer(4404);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('El servidor ya no tiene este entrenamiento');
+    expect(screen.queryByRole('button', { name: 'Reconectar' })).toBeNull();
+  });
+
+  it('si el servidor avisa de un error y cierra, se ve su motivo', async () => {
+    const { socket, ocupado } = await enMarcha();
+    act(() => {
+      socket.recibir(mensajes.error('El trabajador falló: sin memoria'));
+      socket.caer();
+    });
+    desconectado(ocupado, 'El trabajador falló: sin memoria');
+  });
+
+  it.each([['Pausar'], ['Finalizar']])(
+    'la orden %s mientras el socket aún conecta avisa sin liberar el panel', async (orden) => {
       // Regresión: con readyState 0 la orden no sale y se daba la conexión por perdida.
       const doble = apiEntrenamientoConSocket();
       const ocupado = await montar(doble.api);
       fireEvent.click(screen.getByRole('checkbox', { name: /Demos/ }));
       await pulsar(boton('Entrenar GAIL'));
       const socket = doble.sockets[0];
+      act(() => socket.recibir(mensajes.estado(TRABAJO, 'en_marcha')));
       await pulsar(boton(orden));
       expect(screen.getByRole('alert')).toHaveTextContent('Todavía se está conectando');
       expect(ocupado).toHaveBeenLastCalledWith(true);
       expect(socket.enviados).toEqual([]);
-      act(() => socket.abrir());
-      await pulsar(boton(orden));
-      expect(socket.enviados).toEqual([{ tipo }]);
-      expect(screen.queryByRole('alert')).toBeNull();
     });
 
-  it('si el servidor avisa de un error y cierra, se ve su motivo', async () => {
-    // Regresión: «Se perdió la conexión» sustituía al mensaje del servidor.
-    const { socket, ocupado } = await enMarcha();
-    act(() => {
-      socket.recibir({ tipo: 'error', mensaje: 'El trabajador falló: sin memoria' });
-      socket.caer();
-    });
-    liberado(ocupado, 'El trabajador falló: sin memoria');
-  });
-
-  it.each([['Pausar'], ['Finalizar']])('si la orden %s no se puede enviar, libera el panel', async (orden) => {
+  it.each([['Pausar'], ['Finalizar']])('si la orden %s no se puede enviar, queda desconectado', async (orden) => {
     const { socket, ocupado } = await enMarcha();
     socket.readyState = 3;
     await pulsar(boton(orden));
-    liberado(ocupado, PERDIDA);
+    desconectado(ocupado, PERDIDA);
   });
 
-  it('si la vista no se puede cambiar, libera el panel', async () => {
-    const { socket, ocupado } = await enMarcha();
-    socket.readyState = 2;
-    await pulsar(screen.getByRole('checkbox', { name: 'Ver las partidas del entrenamiento' }));
-    liberado(ocupado, PERDIDA);
-  });
-
-  it('si no confirma el final, espera el plazo justo y libera', async () => {
+  it('si no confirma el final, espera el plazo justo y queda desconectado', async () => {
     const { socket, ocupado } = await enMarcha();
     await pulsar(boton('Finalizar'));
     expect(socket.enviados).toEqual([{ tipo: 'finalizar' }]);
     await avanzar(ESPERA_FIN_ENTRENO_MS - 1);
     expect(screen.getByRole('status')).toHaveTextContent('Terminando…');
     await avanzar(1);
-    liberado(ocupado, 'El servidor no confirmó el final del entrenamiento.');
-    act(() => socket.recibir({ tipo: 'terminado', modelo: { nombre: 'tarde', incompleto: true } }));
-    expect(screen.queryByText(/tarde/)).toBeNull();
-  });
-
-  it('el cierre normal tras terminado no es una conexión perdida', async () => {
-    const { socket } = await enMarcha();
-    act(() => {
-      socket.recibir({ tipo: 'terminado', modelo: { nombre: 'gail_1', incompleto: false } });
-      socket.caer();
-    });
-    expect(screen.getByText(/«gail_1»/)).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).toBeNull();
+    desconectado(ocupado, 'El servidor no confirmó el final del entrenamiento.');
   });
 
   it('un mensaje de error no termina el entrenamiento', async () => {
     const { socket } = await enMarcha();
-    act(() => socket.recibir({ tipo: 'error', mensaje: 'Aviso del servidor' }));
+    act(() => socket.recibir(mensajes.error('Aviso del servidor')));
     expect(screen.getByRole('alert')).toHaveTextContent('Aviso del servidor');
     expect(boton('Finalizar')).toBeEnabled();
   });
@@ -440,19 +674,6 @@ describe('conexión perdida', () => {
     await pulsar(vista());
     expect(screen.queryByRole('img', { name: /última imagen/ })).toBeNull();
     expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
-  });
-
-  it('las órdenes van por el socket y el estado lo confirma el servidor', async () => {
-    const { socket } = await enMarcha();
-    await pulsar(boton('Pausar'));
-    expect(screen.getByRole('status')).toHaveTextContent('Pausando…');
-    act(() => socket.recibir({ tipo: 'estado', estado: 'pausado' }));
-    await pulsar(boton('Reanudar'));
-    act(() => socket.recibir({ tipo: 'estado', estado: 'en_marcha' }));
-    await pulsar(screen.getByRole('checkbox', { name: 'Ver las partidas del entrenamiento' }));
-    expect(socket.enviados).toEqual([{ tipo: 'pausar' }, { tipo: 'reanudar' }, { tipo: 'vista', activa: true }]);
-    // Con la vista encendida sigue habiendo un solo estado anunciado.
-    expect(screen.getByRole('status')).toHaveTextContent('Entrenando');
   });
 
   it('si crear no responde, vuelve al formulario con un error', async () => {
@@ -486,8 +707,15 @@ describe('conexión perdida', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Demos/ }));
     await pulsar(boton('Entrenar GAIL'));
     cleanup();
-    await act(async () => responder({ id: 'e1', duracion: { unidad: 'iteraciones', total: 20 } }));
+    await act(async () => responder(TRABAJO));
     expect(doble.sockets).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('desmontar con un entrenamiento en marcha cierra la conexión sin cancelarlo', async () => {
+    const { socket } = await enMarcha();
+    cleanup();
+    expect(socket.readyState).toBe(3);
+    expect(socket.enviados).toEqual([]);
   });
 });

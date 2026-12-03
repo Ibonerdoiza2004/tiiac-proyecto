@@ -42,9 +42,15 @@ function claseSocketFalso(sockets) {
   };
 }
 
+/** Un TrabajoApi de prueba. */
+export const trabajoDePrueba = (id, tipo, argumentos, extra = {}) => ({ id, tipo, estado: 'en_marcha', argumentos,
+  interactivo: tipo === 'sesion', creado: 1, iniciado: 1, terminado: null, progresos: 0, resultado: null,
+  error: null, ...extra });
+
 /**
- * API real del Laboratorio (contrato y cliente de WebSocket incluidos) en la que solo son
+ * API real del Laboratorio (cliente de trabajos y WebSocket incluidos) en la que solo son
  * falsos HTTP y el socket, para provocar cierres y silencios que el simulado no tiene.
+ * Crear devuelve la sesión «s1» (CartPole a 50 fps).
  *
  * @returns {{api: import('../api/laboratorio.js').ApiLaboratorio, http: object, sockets: object[]}}
  */
@@ -52,18 +58,21 @@ export function apiConSocket() {
   const sockets = [];
   const SocketFalso = claseSocketFalso(sockets);
   const http = {
-    obtener: vi.fn(async () => ({ fps: 50, partidas_experto: 15 })),
+    obtener: vi.fn(async () => ({ entorno: 'cartpole', fps: 50, jugar_a_mano: true, partidas_experto: 15,
+      partidas_maximas: 1000, semilla: 0 })),
     enviar: vi.fn(async (ruta, datos) => (ruta === '/sesiones'
-      ? { id: 's1', fps: 50, partidas: null, ...datos }
-      : { nombre: datos.nombre, partidas: datos.partidas.length, pares: 10 })),
+      ? trabajoDePrueba('s1', 'sesion', { modo: 'manual', partidas: null, experto: null, semilla: 0, vista: true,
+        fps: 50, ...datos })
+      : { id: 'g1', nombre: datos.nombre, partidas: datos.partidas.length, pares: 10 })),
     borrar: vi.fn(async () => null),
   };
   const conectar = (ruta, opciones) => conectarWebSocket(ruta, { ...opciones, WebSocket: SocketFalso });
-  return { api: crearApiLaboratorio({ http, conectar }), http, sockets };
+  return { api: crearApiLaboratorio({ http, trabajos: crearApiTrabajos({ http, conectar }) }), http, sockets };
 }
 
 /**
- * Igual que apiConSocket, para la API de entrenamiento.
+ * Igual que apiConSocket, para la API de entrenamiento. Crear devuelve el entrenamiento
+ * «e1» en marcha; las demostraciones son «d1» (3 partidas, sin reparto).
  *
  * @returns {{api: import('../api/entrenamiento.js').ApiEntrenamiento, http: object, sockets: object[]}}
  */
@@ -73,14 +82,24 @@ export function apiEntrenamientoConSocket() {
   const esquema = { metodo: 'gail', duracion: { unidad: 'iteraciones', total: 20 }, secciones: [
     { clave: 'gail', campos: [{ clave: 'iteraciones', tipo: 'entero', min: 1, valor: 20 }] }] };
   const http = {
-    obtener: vi.fn(async (ruta) => (ruta.startsWith('/biblioteca')
-      ? [{ id: 'd1', nombre: 'Demos', tipo: 'conjunto', partidas: 3, pares: 30, fuente: 'humano' }]
-      : esquema)),
-    enviar: vi.fn(async (_, datos) => ({ id: 'e1', entorno: datos.entorno, metodo: datos.metodo,
-      duracion: { unidad: 'iteraciones', total: 20 } })),
+    obtener: vi.fn(async (ruta) => {
+      if (ruta === '/entrenamientos/cortados') {
+        return [];
+      }
+      if (ruta.endsWith('/partidas')) {
+        return [0, 1, 2].map((i) => ({ id_episodio: i, pasos: 10, retorno: i, split: null, orden_train: null }));
+      }
+      return ruta.startsWith('/biblioteca')
+        ? [{ id: 'd1', nombre: 'Demos', tipo: 'conjunto', partidas: 3, pares: 30, fuente: 'humano', valido: true,
+          motivo: null }]
+        : esquema;
+    }),
+    enviar: vi.fn(async (_, datos) => trabajoDePrueba('e1', 'entrenamiento', { nombre: 'GAIL · CartPole · 1/1 0:00',
+      semilla: 0, cantidad: 3, grupo: null, en_curso: 'c1', ...datos })),
+    borrar: vi.fn(async () => null),
   };
   const conectar = (ruta, opciones) => conectarWebSocket(ruta, { ...opciones, WebSocket: SocketFalso });
-  return { api: crearApiEntrenamiento({ http, conectar }), http, sockets };
+  return { api: crearApiEntrenamiento({ http, trabajos: crearApiTrabajos({ http, conectar }) }), http, sockets };
 }
 
 /** Modelos de la biblioteca de prueba de Comparar: dos válidos y uno roto. */
@@ -110,3 +129,13 @@ export function apiCompararConSocket() {
   const conectar = (ruta, opciones) => conectarWebSocket(ruta, { ...opciones, WebSocket: SocketFalso });
   return { api: crearApiComparar({ http, trabajos: crearApiTrabajos({ http, conectar }) }), http, sockets };
 }
+
+/** Mensajes del WebSocket de un trabajo, como los manda la API (src/app/contrato.py). */
+export const mensajes = Object.freeze({
+  /** {tipo: 'estado', trabajo}: estado en_marcha, pausado, en_cola, terminado… */
+  estado: (trabajo, estado, extra = {}) => ({ tipo: 'estado', trabajo: { ...trabajo, estado, ...extra } }),
+  historial: (progreso = [], eventos = []) => ({ tipo: 'historial', progreso, eventos }),
+  progreso: (medidas) => ({ tipo: 'progreso', medidas }),
+  partidaTerminada: (partida) => ({ tipo: 'partida_terminada', partida }),
+  error: (mensaje) => ({ tipo: 'error', mensaje }),
+});

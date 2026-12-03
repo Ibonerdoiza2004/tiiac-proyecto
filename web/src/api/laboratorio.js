@@ -1,69 +1,55 @@
 /**
- * Contrato con el backend de «Jugar tú» y «Ver agente» (laboratorio-jugar-api).
+ * Cliente de «Jugar tú» y «Ver agente» (src/app/rutas_laboratorio.py; los modelos, en
+ * src/app/contrato.py y en /docs).
  *
- * Es una propuesta pendiente de acordar con el backend. En el frontend, todas las rutas y
- * los mensajes están en este archivo, así que cambiarlos solo toca aquí; en el backend, el
- * contrato está en el código de src/app (la documentación HTTP sale en /docs).
+ * - GET    /api/laboratorio/{entorno}   ConfiguracionJuego: fps, si se juega a mano,
+ *   partidas por defecto y máximas y semilla por defecto.
+ * - POST   /api/sesiones {entorno, modo, partidas?, experto?, semilla?, vista?} → TrabajoApi
+ *   de tipo sesion, con los valores efectivos en argumentos (entorno, modo, partidas,
+ *   experto, semilla, vista, fps). Sin hueco libre responde 503: la sesión no espera.
+ * - POST   /api/sesiones/{id}/guardar {nombre, partidas: [índices]} → ResultadoGuardado.
+ *   Partidas enteras; 409 si la sesión sigue en marcha, se canceló o ya se guardó.
+ * - DELETE /api/sesiones/{id}   la descarta (si sigue en marcha, la cancela).
  *
- * HTTP (prefijo /api):
- * - GET  /laboratorio/{entorno}            → ConfiguracionJuego
- * - POST /sesiones  {entorno, modo, partidas?} → Sesion
- * - POST /sesiones/{id}/guardar {nombre, partidas: [{indice, tramo: [inicio, fin]}]}
- *                                          → ResultadoGuardado
- * - DELETE /sesiones/{id}                  → 204, descarta la sesión sin guardar
- *
- * WebSocket /api/sesiones/{id}:
- * - Del navegador: {tipo: 'accion', accion: entero | null} con la acción que se mantiene
- *   pulsada (null si no hay ninguna) y {tipo: 'finalizar'}.
- * - Del servidor: cada imagen del entorno como JPEG binario, y los mensajes JSON
- *   {tipo: 'estado', ...EstadoJuego}, {tipo: 'partida_terminada', partida: Partida},
- *   {tipo: 'sesion_terminada', partidas: Partida[]} y {tipo: 'error', mensaje}.
- *
- * Los tramos de pares van desde 0 y sin incluir el final, como en src/data: [0, 20]
- * son los pares que la interfaz muestra como 1–20.
+ * La sesión se sigue con el protocolo único de trabajos (./trabajos.js): progreso
+ * {partida (desde 1), paso, retorno, esperando}, con su imagen antes si hay vista; el
+ * evento partida_terminada {partida: {indice, pasos, retorno, semilla}} y, al terminar, el
+ * último estado con resultado {partidas}. Al reconectar, el historial trae solo el último
+ * progreso y todas las partidas terminadas en sus eventos. Órdenes: accion (la tecla
+ * mantenida o null), empezar (cualquier tecla: cada partida a mano espera a empezar) y
+ * finalizar. Cerrar la última conexión sin finalizar descarta la sesión.
  */
 
 import { crearClienteHttp } from './http.js';
-import { conectarWebSocket } from './websocket.js';
+import { crearApiTrabajos } from './trabajos.js';
 
 /** Modos de una sesión. */
 export const MODOS = Object.freeze({ MANUAL: 'manual', EXPERTO: 'experto' });
 
-/** Tipos de los mensajes JSON que envía el servidor por el WebSocket. */
-export const MENSAJES_SERVIDOR = Object.freeze({
-  ESTADO: 'estado',
-  PARTIDA_TERMINADA: 'partida_terminada',
-  SESION_TERMINADA: 'sesion_terminada',
-  ERROR: 'error',
-});
+/** Evento propio de las sesiones: acaba una partida. */
+export const PARTIDA_TERMINADA = 'partida_terminada';
 
 /**
- * @typedef {object} ConfiguracionJuego
+ * @typedef {object} ConfiguracionJuego ConfiguracionJuegoApi de src/app/contrato.py.
+ * @property {string} entorno
  * @property {number} fps Imágenes por segundo (render_fps del entorno: velocidad ×1).
- * @property {number} partidas_experto Partidas por defecto al grabar con el experto (las
- *   del perfil: partidas_train + partidas_validacion).
+ * @property {boolean} jugar_a_mano
+ * @property {number} partidas_experto Partidas por defecto al grabar con el experto.
+ * @property {number} partidas_maximas Máximo de partidas por sesión (y por comparación).
+ * @property {number} semilla Semilla por defecto de las partidas.
  */
 
 /**
- * @typedef {object} Sesion
- * @property {string} id Identificador de la sesión.
- * @property {string} entorno Clave del entorno.
- * @property {'manual' | 'experto'} modo
- * @property {number} fps Imágenes por segundo.
- * @property {number | null} partidas Partidas pedidas (null al jugar a mano: hasta que pare).
- */
-
-/**
- * @typedef {object} EstadoJuego
+ * @typedef {object} EstadoJuego ProgresoSesionApi de src/app/contrato.py.
  * @property {number} partida Número de la partida en curso, desde 1.
  * @property {number} paso Pasos jugados en la partida en curso.
  * @property {number} retorno Recompensa acumulada en la partida en curso.
- * @property {number} pares Pares de las partidas terminadas más los de la partida en curso.
- * @property {boolean} esperando Si la partida está parada esperando una tecla.
+ * @property {boolean} esperando Parada esperando una tecla: con paso 0, al empezar la
+ *   partida (cualquier tecla); con más, CartPole sin ninguna tecla pulsada.
  */
 
 /**
- * @typedef {object} Partida
+ * @typedef {object} Partida PartidaApi de src/app/contrato.py.
  * @property {number} indice Posición en la sesión, desde 0.
  * @property {number} pasos Pasos (pares) de la partida.
  * @property {number} retorno Recompensa total.
@@ -71,94 +57,41 @@ export const MENSAJES_SERVIDOR = Object.freeze({
  */
 
 /**
- * @typedef {object} ResultadoGuardado
- * @property {string} nombre Nombre del conjunto guardado en la biblioteca.
+ * @typedef {object} ResultadoGuardado ResultadoGuardadoApi de src/app/contrato.py.
+ * @property {string} id Id del conjunto en la biblioteca.
+ * @property {string} nombre
  * @property {number} partidas Partidas guardadas.
  * @property {number} pares Pares guardados.
  */
 
 /**
- * @typedef {object} CallbacksSesion
- * @property {(estado: EstadoJuego) => void} [alEstado]
- * @property {(imagen: Blob) => void} [alImagen]
- * @property {(partida: Partida) => void} [alTerminarPartida]
- * @property {(partidas: Partida[]) => void} [alTerminarSesion]
- * @property {(error: Error) => void} [alError]
- * @property {(estado: string, cierre?: import('./websocket.js').Cierre) => void} [alCambiarEstado]
- *   Recibe los cambios de la conexión; al cerrarse, también cómo terminó
- *   (ESTADOS_CONEXION de ./websocket.js).
- */
-
-/**
- * @typedef {object} ConexionJuego
- * @property {(accion: number | null) => boolean} enviarAccion Acción mantenida, o null.
- * @property {() => boolean} finalizar Pide terminar la sesión.
- * @property {() => void} cerrar Cierra la conexión sin avisar al servidor.
- */
-
-/**
  * @typedef {object} ApiLaboratorio
  * @property {(entorno: string) => Promise<ConfiguracionJuego>} configuracion
- * @property {(datos: {entorno: string, modo: string, partidas?: number}) => Promise<Sesion>}
- *   crearSesion
- * @property {(id: string, callbacks: CallbacksSesion) => ConexionJuego} conectar
- * @property {(id: string, datos: {nombre: string,
- *   partidas: {indice: number, tramo: [number, number]}[]}) => Promise<ResultadoGuardado>}
- *   guardar
+ * @property {(datos: {entorno: string, modo: string, partidas?: number, experto?: string,
+ *   semilla?: number, vista?: boolean}) => Promise<import('./trabajos.js').Trabajo>} crearSesion
+ * @property {(id: string, callbacks: import('./trabajos.js').CallbacksTrabajo)
+ *   => import('./trabajos.js').ConexionTrabajo} seguir Órdenes con ordenar: {tipo: 'accion',
+ *   accion}, {tipo: 'empezar'} y {tipo: 'finalizar'}.
+ * @property {(id: string, datos: {nombre: string, partidas: number[]})
+ *   => Promise<ResultadoGuardado>} guardar
  * @property {(id: string) => Promise<void>} descartar
  */
-
-/**
- * Reparte un mensaje JSON del servidor entre los callbacks de la sesión.
- *
- * @param {unknown} mensaje Mensaje ya decodificado.
- * @param {CallbacksSesion} callbacks
- */
-export function repartirMensaje(mensaje, callbacks) {
-  const { alEstado, alTerminarPartida, alTerminarSesion, alError } = callbacks;
-  const tipo = mensaje && typeof mensaje === 'object' ? mensaje.tipo : undefined;
-  if (tipo === MENSAJES_SERVIDOR.ESTADO) {
-    const { tipo: _, ...estado } = mensaje;
-    alEstado?.(estado);
-  } else if (tipo === MENSAJES_SERVIDOR.PARTIDA_TERMINADA) {
-    alTerminarPartida?.(mensaje.partida);
-  } else if (tipo === MENSAJES_SERVIDOR.SESION_TERMINADA) {
-    alTerminarSesion?.(mensaje.partidas);
-  } else if (tipo === MENSAJES_SERVIDOR.ERROR) {
-    alError?.(new Error(String(mensaje.mensaje ?? 'Error del servidor')));
-  } else {
-    alError?.(new Error(`Mensaje desconocido del servidor: ${JSON.stringify(mensaje)}`));
-  }
-}
 
 /**
  * Crea la API del laboratorio sobre el backend real.
  *
  * @param {object} [opciones]
  * @param {import('./http.js').ClienteHttp} [opciones.http] Cliente HTTP.
- * @param {typeof conectarWebSocket} [opciones.conectar] Abre un WebSocket (los tests
- *   pasan uno simulado).
+ * @param {import('./trabajos.js').ApiTrabajos} [opciones.trabajos] Cliente de trabajos (los
+ *   tests pasan uno con un WebSocket simulado).
  * @returns {ApiLaboratorio}
  */
-export function crearApiLaboratorio({ http = crearClienteHttp(), conectar = conectarWebSocket } = {}) {
+export function crearApiLaboratorio({ http = crearClienteHttp(), trabajos = crearApiTrabajos({ http }) } = {}) {
   const ruta = (id) => `/sesiones/${encodeURIComponent(id)}`;
   return {
     configuracion: (entorno) => http.obtener(`/laboratorio/${encodeURIComponent(entorno)}`),
     crearSesion: (datos) => http.enviar('/sesiones', datos),
-    conectar(id, callbacks = {}) {
-      const conexion = conectar(ruta(id), {
-        alMensaje: (mensaje) => repartirMensaje(mensaje, callbacks),
-        alImagen: (imagen) => callbacks.alImagen?.(imagen),
-        alError: (error) => callbacks.alError?.(error),
-        alCambiarEstado: (estado, ...cierre) => callbacks.alCambiarEstado?.(estado, ...cierre),
-      });
-      return {
-        enviarAccion: (accion) => conexion.enviar({ tipo: 'accion', accion }),
-        finalizar: () => conexion.enviar({ tipo: 'finalizar' }),
-        cerrar: () => conexion.cerrar(),
-        conectando: () => conexion.conectando?.() ?? false,
-      };
-    },
+    seguir: (id, callbacks) => trabajos.seguir(id, callbacks),
     guardar: (id, datos) => http.enviar(`${ruta(id)}/guardar`, datos),
     descartar: async (id) => {
       await http.borrar(ruta(id));

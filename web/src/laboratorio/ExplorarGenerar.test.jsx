@@ -1,35 +1,40 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiConSocket } from '../pruebas/apiConSocket.js';
+import { ErrorApi } from '../api/http.js';
+import { apiConSocket, mensajes, trabajoDePrueba } from '../pruebas/apiConSocket.js';
 import { crearApiLaboratorioSimulada } from '../simulado/laboratorio.js';
 import ExplorarGenerar from './ExplorarGenerar.jsx';
 import { ESPERA_FIN_MS } from './useSesionJuego.js';
 
 const dibujar = async () => new Blob(['imagen'], { type: 'image/jpeg' });
 
-/** API simulada que además apunta las acciones que manda la interfaz. */
+/** API simulada que además apunta las órdenes que manda la interfaz. */
 function apiEspia(base = crearApiLaboratorioSimulada({ dibujar })) {
   const acciones = [];
+  const ordenes = [];
   const api = {
     ...base,
     crearSesion: vi.fn(base.crearSesion),
     guardar: vi.fn(base.guardar),
     descartar: vi.fn(base.descartar),
-    conectar(id, callbacks) {
-      const conexion = base.conectar(id, callbacks);
-      return { ...conexion, enviarAccion: (accion) => {
-        acciones.push(accion);
-        return conexion.enviarAccion(accion);
+    seguir(id, callbacks) {
+      const conexion = base.seguir(id, callbacks);
+      return { ...conexion, ordenar: (orden) => {
+        ordenes.push(orden.tipo);
+        if (orden.tipo === 'accion') {
+          acciones.push(orden.accion);
+        }
+        return conexion.ordenar(orden);
       } };
     },
   };
-  return { api, acciones };
+  return { api, acciones, ordenes };
 }
 
 const avanzar = (ms) => act(() => vi.advanceTimersByTimeAsync(ms));
 const boton = (nombre) => screen.getByRole('button', { name: nombre });
-const contador = (nombre) => Number(screen.getByText(nombre).nextElementSibling.textContent);
+const contador = (nombre) => Number(screen.getByText(nombre).nextElementSibling.textContent.split(' ')[0]);
 
 // Con los relojes falsos de Vitest, userEvent se queda esperando un temporizador que
 // nunca avanza; fireEvent es síncrono y no tiene ese problema.
@@ -47,6 +52,14 @@ async function montar(entorno, api, alCambiarOcupado) {
   await avanzar(0);
 }
 
+/** Juega una partida de CartPole empujando a la derecha hasta que cae. */
+async function jugarPartida() {
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  await avanzar(2000);
+  fireEvent.keyUp(window, { key: 'ArrowRight' });
+  await avanzar(40);
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -56,7 +69,7 @@ afterEach(() => {
 });
 
 describe('Jugar tú', () => {
-  it('juega a CartPole con el teclado, revisa y guarda las partidas', async () => {
+  it('juega a CartPole con el teclado, revisa y guarda partidas enteras', async () => {
     const { api, acciones } = apiEspia();
     const ocupado = vi.fn();
     await montar('cartpole', api, ocupado);
@@ -66,56 +79,74 @@ describe('Jugar tú', () => {
     await usuario.click(boton('Iniciar sesión'));
     await avanzar(100);
     expect(ocupado).toHaveBeenLastCalledWith(true);
-    expect(screen.getByRole('status')).toHaveTextContent('Esperando tecla');
-    expect(screen.getByText(/Mantén ← o →/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Esperando para empezar');
+    expect(screen.getByText('Pulsa cualquier tecla para empezar la partida.')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'CartPole: última imagen de la partida' }))
       .toHaveAttribute('src', expect.stringMatching(/^blob:/));
     expect(boton('Jugar tú')).toBeDisabled();
 
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    await avanzar(4000);
-    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
-    const terminadas = contador('Partidas terminadas');
-    expect(terminadas).toBeGreaterThanOrEqual(2);
-    expect(contador('Pares recogidos')).toBeGreaterThan(terminadas);
-    expect(contador('Partida')).toBe(terminadas + 1);
-
-    fireEvent.keyUp(window, { key: 'ArrowRight' });
     await avanzar(100);
-    expect(screen.getByRole('status')).toHaveTextContent('Esperando tecla');
-    expect(acciones).toEqual([1, null]);
+    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
+    expect(screen.getByText(/Mantén ← o →/)).toBeInTheDocument();
+    await avanzar(2000);
+    // La siguiente partida espera a empezar aunque la tecla siga pulsada.
+    expect(contador('Partidas terminadas')).toBe(1);
+    expect(contador('Partida')).toBe(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Esperando para empezar');
+    fireEvent.keyUp(window, { key: 'ArrowRight' });
+    await avanzar(40);
+    await jugarPartida();
+    expect(contador('Partidas terminadas')).toBe(2);
+    expect(contador('Pares recogidos')).toBeGreaterThan(2);
+    expect(acciones).toEqual([1, null, 1, null]);
 
     await usuario.click(boton('Finalizar'));
     await avanzar(0);
     const revision = screen.getByRole('form', { name: 'Revisar partidas' });
-    expect(within(revision).getAllByRole('checkbox')).toHaveLength(terminadas);
+    const casillas = within(revision).getAllByRole('checkbox');
+    expect(casillas).toHaveLength(2);
+    expect(within(revision).queryAllByRole('spinbutton')).toHaveLength(0);
 
     await usuario.click(within(revision).getByRole('button', { name: 'Guardar en la biblioteca' }));
     expect(screen.getByText('Escribe un nombre para el conjunto.')).toBeInTheDocument();
     expect(api.guardar).not.toHaveBeenCalled();
 
-    const [desde, hasta] = within(revision).getAllByRole('spinbutton');
-    await usuario.clear(hasta);
-    await usuario.type(hasta, '999');
+    await usuario.click(casillas[0]);
     await usuario.type(within(revision).getByRole('textbox', { name: 'Nombre del conjunto' }), 'mis partidas');
     await usuario.click(within(revision).getByRole('button', { name: 'Guardar en la biblioteca' }));
-    expect(within(revision).getByText(/Elige un tramo entre 1 y/)).toBeInTheDocument();
-    expect(api.guardar).not.toHaveBeenCalled();
-
-    await usuario.clear(desde);
-    await usuario.type(desde, '2');
-    await usuario.clear(hasta);
-    await usuario.type(hasta, '3');
-    await usuario.click(within(revision).getByRole('button', { name: 'Guardar en la biblioteca' }));
     await avanzar(0);
-    const [, datos] = api.guardar.mock.calls[0];
-    expect(datos.nombre).toBe('mis partidas');
-    expect(datos.partidas[0]).toEqual({ indice: 0, tramo: [1, 3] });
-    expect(datos.partidas).toHaveLength(terminadas);
-    expect(screen.getByText(new RegExp(`Guardado «mis partidas»: ${terminadas} partidas y \\d+ pares`)))
-      .toBeInTheDocument();
+    expect(api.guardar.mock.calls[0][1]).toEqual({ nombre: 'mis partidas', partidas: [1] });
+    expect(screen.getByText(/Guardado «mis partidas»: 1 partida y \d+ pares/)).toBeInTheDocument();
     expect(ocupado).toHaveBeenLastCalledWith(false);
     expect(boton('Iniciar sesión')).toBeEnabled();
+  });
+
+  it('cualquier tecla empieza la partida; en CartPole, sin tecla de control sigue parada', async () => {
+    const { api, ordenes } = apiEspia();
+    await montar('cartpole', api);
+    await usuario.click(boton('Iniciar sesión'));
+    await avanzar(100);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.keyDown(window, { key: 'Enter', repeat: true });
+    await avanzar(100);
+    expect(ordenes).toEqual(['empezar']);
+    // Ya empezada: espera una tecla de control, no otra cualquiera.
+    expect(screen.getByRole('status')).toHaveTextContent('Esperando tecla');
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(ordenes).toEqual(['empezar']);
+  });
+
+  it('en MountainCar, al empezar con el botón sigue sin tecla (no acelerar)', async () => {
+    const { api, ordenes } = apiEspia();
+    await montar('mountaincar', api);
+    await usuario.click(boton('Iniciar sesión'));
+    await avanzar(100);
+    await usuario.click(boton('Empezar partida'));
+    await avanzar(200);
+    expect(ordenes).toEqual(['empezar']);
+    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
+    expect(screen.queryByRole('button', { name: 'Empezar partida' })).toBeNull();
   });
 
   it('manda la última flecha pulsada, no repite y suelta al perder el foco', async () => {
@@ -126,32 +157,33 @@ describe('Jugar tú', () => {
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     fireEvent.keyDown(window, { key: 'ArrowLeft', repeat: true });
     fireEvent.keyDown(window, { key: 'd' });
-    fireEvent.keyDown(window, { key: 'Shift' });
     fireEvent.keyUp(window, { key: 'd' });
-    fireEvent.keyUp(window, { key: 'Shift' });
     fireEvent.blur(window);
     fireEvent.blur(window);
     expect(acciones).toEqual([0, 2, 0, null]);
   });
 
-  it('las flechas no hacen nada al escribir en un campo', async () => {
-    const { api, acciones } = apiEspia();
+  it('las teclas no hacen nada al escribir en un campo', async () => {
+    const { api, ordenes } = apiEspia();
     await montar('cartpole', api);
     await usuario.click(boton('Iniciar sesión'));
     await avanzar(50);
     const campo = document.createElement('input');
     document.body.append(campo);
     fireEvent.keyDown(campo, { key: 'ArrowRight' });
+    fireEvent.keyDown(campo, { key: 'a' });
     campo.remove();
-    expect(acciones).toEqual([]);
+    expect(ordenes).toEqual([]);
   });
 
-  it('los botones en pantalla empujan mientras se mantienen', async () => {
+  it('los botones en pantalla empujan mientras se mantienen y empiezan la partida', async () => {
     const { api, acciones } = apiEspia();
     await montar('cartpole', api);
     await usuario.click(boton('Iniciar sesión'));
     await avanzar(50);
     fireEvent.pointerDown(boton('Derecha'));
+    await avanzar(0);
+    expect(screen.queryByRole('button', { name: 'Empezar partida' })).toBeNull();
     fireEvent.pointerUp(boton('Derecha'));
     fireEvent.pointerDown(boton('Izquierda'));
     fireEvent.pointerLeave(boton('Izquierda'));
@@ -195,6 +227,7 @@ describe('Ver agente', () => {
     expect(screen.getByText('En Reacher solo se puede ver al experto y grabar partidas con él.'))
       .toBeInTheDocument();
     expect(screen.getByRole('spinbutton', { name: 'Partidas del experto' })).toHaveValue(30);
+    expect(screen.getByRole('checkbox', { name: /Ver las partidas/ })).toBeChecked();
   });
 
   it('el experto juega las partidas pedidas, se revisan y se descartan', async () => {
@@ -205,8 +238,9 @@ describe('Ver agente', () => {
     await usuario.type(campo, '2');
     await usuario.click(boton('Ver al experto'));
     await avanzar(100);
-    expect(api.crearSesion).toHaveBeenCalledWith({ entorno: 'acrobot', modo: 'experto', partidas: 2 });
+    expect(api.crearSesion).toHaveBeenCalledWith({ entorno: 'acrobot', modo: 'experto', partidas: 2, vista: true });
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
     expect(campo).toBeDisabled();
     await avanzar(20_000);
     const revision = screen.getByRole('form', { name: 'Revisar partidas' });
@@ -218,6 +252,21 @@ describe('Ver agente', () => {
     await avanzar(0);
     expect(api.descartar).toHaveBeenCalledOnce();
     expect(boton('Ver al experto')).toBeEnabled();
+  });
+
+  it('sin vista juega a toda velocidad, sin imágenes', async () => {
+    const { api } = apiEspia();
+    await montar('reacher', api);
+    const campo = screen.getByRole('spinbutton', { name: 'Partidas del experto' });
+    await usuario.clear(campo);
+    await usuario.type(campo, '3');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Ver las partidas/ }));
+    await usuario.click(boton('Ver al experto'));
+    expect(api.crearSesion.mock.calls[0][0]).toMatchObject({ vista: false });
+    expect(screen.getByText('Sin vista: el experto juega a toda velocidad.')).toBeInTheDocument();
+    await avanzar(200);
+    expect(screen.getByRole('form', { name: 'Revisar partidas' })).toBeInTheDocument();
+    expect(screen.queryByRole('img')).toBeNull();
   });
 
   it.each(['0', '1001', '2.5', ''])('no empieza con %j partidas', async (valor) => {
@@ -241,19 +290,40 @@ describe('Ver agente', () => {
 describe('errores del backend', () => {
   it('si no se puede crear la sesión lo dice y deja empezar otra vez', async () => {
     const { api } = apiEspia();
-    api.crearSesion.mockRejectedValueOnce(new Error('No hay procesos libres'));
+    api.crearSesion.mockRejectedValueOnce(new Error('Entorno desconocido'));
     const ocupado = vi.fn();
     await montar('cartpole', api, ocupado);
     await usuario.click(boton('Iniciar sesión'));
     await avanzar(0);
-    expect(screen.getByRole('alert')).toHaveTextContent('No hay procesos libres');
+    expect(screen.getByRole('alert')).toHaveTextContent('Entorno desconocido');
     expect(boton('Iniciar sesión')).toBeEnabled();
     expect(ocupado).toHaveBeenLastCalledWith(false);
   });
 
+  it('el aviso de una sesión no se queda al pasar a «Entrenar experto»', async () => {
+    const { api } = apiEspia();
+    api.crearSesion.mockRejectedValueOnce(new ErrorApi('No hay un experto congelado', { estado: 422 }));
+    render(<ExplorarGenerar entorno="cartpole" api={api}
+      apiEntrenamiento={{ ajustes: () => new Promise(() => {}), cortados: async () => [] }} />);
+    await avanzar(0);
+    await usuario.click(boton('Ver agente'));
+    await usuario.click(boton('Ver al experto'));
+    expect(screen.getByRole('alert')).toHaveTextContent('No hay un experto congelado');
+    await usuario.click(boton('Entrenar experto'));
+    expect(screen.queryByText('No hay un experto congelado')).toBeNull();
+  });
+
+  it('sin hueco libre (503) dice que el servidor está ocupado', async () => {
+    const { api } = apiEspia();
+    api.crearSesion.mockRejectedValueOnce(new ErrorApi('No hay hueco', { estado: 503 }));
+    await montar('cartpole', api);
+    await usuario.click(boton('Iniciar sesión'));
+    expect(screen.getByRole('alert')).toHaveTextContent('El servidor está ocupado con otros trabajos: prueba en un rato.');
+  });
+
   it('si falla el guardado sigue en la revisión con el error', async () => {
     const { api } = apiEspia();
-    api.guardar.mockRejectedValueOnce(new Error('Ya existe un conjunto con ese nombre'));
+    api.guardar.mockRejectedValueOnce(new ErrorApi('La sesión se está guardando a la vez', { estado: 409 }));
     await montar('reacher', api);
     const campo = screen.getByRole('spinbutton', { name: 'Partidas del experto' });
     await usuario.clear(campo);
@@ -263,27 +333,22 @@ describe('errores del backend', () => {
     await usuario.type(screen.getByRole('textbox', { name: 'Nombre del conjunto' }), 'repetido');
     await usuario.click(boton('Guardar en la biblioteca'));
     await avanzar(0);
-    expect(screen.getByRole('alert')).toHaveTextContent('Ya existe un conjunto con ese nombre');
+    expect(screen.getByRole('alert')).toHaveTextContent('La sesión se está guardando a la vez');
     expect(screen.getByRole('form', { name: 'Revisar partidas' })).toBeInTheDocument();
     await usuario.click(boton('Guardar en la biblioteca'));
     await avanzar(0);
     expect(screen.getByText(/Guardado «repetido»: 1 partida y 50 pares/)).toBeInTheDocument();
   });
-
-  it('un error de la conexión se muestra', async () => {
-    const api = crearApiLaboratorioSimulada({ dibujar: () => Promise.reject(new Error('Conexión perdida')) });
-    await montar('mountaincar', api);
-    await usuario.click(boton('Iniciar sesión'));
-    await avanzar(100);
-    expect(screen.getByRole('alert')).toHaveTextContent('Conexión perdida');
-  });
 });
 
-describe('conexión perdida', () => {
+describe('protocolo de trabajos', () => {
   const PERDIDA = 'Se perdió la conexión con el servidor';
   const SIN_RESPUESTA = 'El servidor no respondió al finalizar';
   const PARTIDA = { indice: 0, pasos: 10, retorno: 10, semilla: 1 };
+  const SESION = trabajoDePrueba('s1', 'sesion', { entorno: 'cartpole', modo: 'manual', partidas: null, vista: true,
+    fps: 50 });
   const MODOS_INICIO = [['manual', 'cartpole', 'Iniciar sesión'], ['experto', 'reacher', 'Ver al experto']];
+  const terminada = (partidas = [PARTIDA]) => mensajes.estado(SESION, 'terminado', { resultado: { partidas } });
 
   async function enSesion(entorno = 'cartpole', inicio = 'Iniciar sesión', abrir = true) {
     const doble = apiConSocket();
@@ -292,7 +357,11 @@ describe('conexión perdida', () => {
     await usuario.click(boton(inicio));
     const socket = doble.sockets[0];
     if (abrir) {
-      act(() => socket.abrir());
+      act(() => {
+        socket.abrir();
+        socket.recibir(mensajes.estado(SESION, 'en_marcha'));
+        socket.recibir(mensajes.historial());
+      });
     }
     return { ...doble, socket, ocupado };
   }
@@ -306,6 +375,42 @@ describe('conexión perdida', () => {
     expect(ocupado).toHaveBeenLastCalledWith(false);
   }
 
+  it('crea con POST /sesiones y sigue por /api/trabajos/{id}', async () => {
+    const { http, socket } = await enSesion();
+    expect(http.enviar).toHaveBeenCalledWith('/sesiones', { entorno: 'cartpole', modo: 'manual' });
+    expect(socket.url).toMatch(/\/api\/trabajos\/s1$/);
+  });
+
+  it('las órdenes son accion, empezar y finalizar', async () => {
+    const { socket } = await enSesion();
+    act(() => socket.recibir(mensajes.progreso({ partida: 1, paso: 0, retorno: 0, esperando: true })));
+    fireEvent.keyDown(window, { key: 'x' });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyUp(window, { key: 'ArrowLeft' });
+    await usuario.click(boton('Finalizar'));
+    expect(socket.enviados).toEqual([{ tipo: 'empezar' }, { tipo: 'accion', accion: 0 },
+      { tipo: 'accion', accion: null }, { tipo: 'finalizar' }]);
+  });
+
+  it('al reconectar, el historial trae el último progreso y las partidas terminadas', async () => {
+    const doble = apiConSocket();
+    await montar('cartpole', doble.api);
+    await usuario.click(boton('Iniciar sesión'));
+    act(() => {
+      doble.sockets[0].abrir();
+      doble.sockets[0].recibir(mensajes.estado(SESION, 'en_marcha', { progresos: 300 }));
+      doble.sockets[0].recibir(mensajes.historial([{ partida: 3, paso: 12, retorno: 12, esperando: false }], [
+        mensajes.partidaTerminada({ indice: 0, pasos: 20, retorno: 20, semilla: 0 }),
+        mensajes.partidaTerminada({ indice: 1, pasos: 30, retorno: 30, semilla: 1 })]));
+    });
+    expect(contador('Partida')).toBe(3);
+    expect(contador('Partidas terminadas')).toBe(2);
+    expect(contador('Pares recogidos')).toBe(50);
+    // Un evento repetido en directo no cuenta dos veces.
+    act(() => doble.sockets[0].recibir(mensajes.partidaTerminada({ indice: 1, pasos: 30, retorno: 30, semilla: 1 })));
+    expect(contador('Partidas terminadas')).toBe(2);
+  });
+
   // Los dos modos por los tres momentos en que se puede cerrar el socket.
   describe.each(MODOS_INICIO)('en modo %s', (_, entorno, inicio) => {
     it('si se cierra antes de abrirse, libera la sesión', async () => {
@@ -316,7 +421,7 @@ describe('conexión perdida', () => {
 
     it('si se cierra jugando, libera la sesión', async () => {
       const { socket, ocupado } = await enSesion(entorno, inicio);
-      act(() => socket.recibir({ tipo: 'partida_terminada', partida: PARTIDA }));
+      act(() => socket.recibir(mensajes.partidaTerminada(PARTIDA)));
       act(() => socket.caer());
       esperarLiberado(ocupado, PERDIDA, inicio);
       expect(screen.queryByRole('form')).not.toBeInTheDocument();
@@ -343,6 +448,18 @@ describe('conexión perdida', () => {
     });
   });
 
+  it.each([['cancelado', 'La sesión se canceló. Las partidas de esta sesión no se han guardado.'],
+    ['fallido', 'El entorno falló. Las partidas de esta sesión no se han guardado.']])(
+    'si termina %s lo dice', async (estado, texto) => {
+      const { socket, ocupado } = await enSesion();
+      act(() => {
+        socket.recibir(mensajes.estado(SESION, estado, { error: 'El entorno falló.' }));
+        socket.caer(1000);
+      });
+      esperarLiberado(ocupado, texto);
+    },
+  );
+
   it.each([2, 3])('finalizar con el socket en readyState %i libera la sesión', async (estado) => {
     const { socket, ocupado } = await enSesion();
     socket.readyState = estado;
@@ -368,7 +485,7 @@ describe('conexión perdida', () => {
     // Regresión: «Se perdió la conexión» sustituía al mensaje del servidor.
     const { socket, ocupado } = await enSesion();
     act(() => {
-      socket.recibir({ tipo: 'error', mensaje: 'El entorno falló.' });
+      socket.recibir(mensajes.error('El entorno falló.'));
       socket.caer();
     });
     esperarLiberado(ocupado, 'El entorno falló. Las partidas de esta sesión no se han guardado.');
@@ -385,16 +502,16 @@ describe('conexión perdida', () => {
 
   it('un mensaje de error con la conexión abierta no termina la sesión', async () => {
     const { socket } = await enSesion();
-    act(() => socket.recibir({ tipo: 'error', mensaje: 'Aviso del servidor' }));
+    act(() => socket.recibir(mensajes.error('Aviso del servidor')));
     expect(screen.getByRole('alert')).toHaveTextContent('Aviso del servidor');
     expect(boton('Finalizar')).toBeEnabled();
   });
 
-  it('el cierre normal tras sesion_terminada no es una conexión perdida', async () => {
+  it('el cierre normal tras el estado final no es una conexión perdida', async () => {
     const { socket } = await enSesion();
     act(() => {
-      socket.recibir({ tipo: 'sesion_terminada', partidas: [PARTIDA] });
-      socket.caer();
+      socket.recibir(terminada());
+      socket.caer(1000);
     });
     expect(screen.getByRole('form', { name: 'Revisar partidas' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -404,7 +521,7 @@ describe('conexión perdida', () => {
     const { socket } = await enSesion();
     await usuario.click(boton('Finalizar'));
     await avanzar(ESPERA_FIN_MS - 1);
-    act(() => socket.recibir({ tipo: 'sesion_terminada', partidas: [PARTIDA] }));
+    act(() => socket.recibir(terminada()));
     await avanzar(ESPERA_FIN_MS);
     expect(screen.getByRole('form', { name: 'Revisar partidas' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -414,7 +531,7 @@ describe('conexión perdida', () => {
     const { socket, ocupado } = await enSesion();
     await usuario.click(boton('Finalizar'));
     await avanzar(ESPERA_FIN_MS);
-    act(() => socket.recibir({ tipo: 'sesion_terminada', partidas: [PARTIDA] }));
+    act(() => socket.recibir(terminada()));
     esperarLiberado(ocupado, SIN_RESPUESTA);
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
   });
@@ -424,11 +541,25 @@ describe('conexión perdida', () => {
     await usuario.click(boton('Finalizar'));
     act(() => socket.caer());
     await usuario.click(boton('Iniciar sesión'));
-    act(() => sockets[1].abrir());
-    act(() => socket.recibir({ tipo: 'sesion_terminada', partidas: [PARTIDA] }));
+    act(() => {
+      sockets[1].abrir();
+      sockets[1].recibir(mensajes.estado(SESION, 'en_marcha'));
+    });
+    act(() => socket.recibir(terminada()));
     await avanzar(ESPERA_FIN_MS * 2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(boton('Finalizar')).toBeEnabled();
+  });
+
+  it('descartar tras revisar borra con DELETE', async () => {
+    const { socket, http } = await enSesion();
+    act(() => {
+      socket.recibir(terminada());
+      socket.caer(1000);
+    });
+    await usuario.click(boton('Descartar sesión'));
+    expect(http.borrar).toHaveBeenCalledWith('/sesiones/s1');
+    expect(boton('Iniciar sesión')).toBeEnabled();
   });
 
   it('las flechas dejan de bloquearse al perder la conexión', async () => {
@@ -437,12 +568,13 @@ describe('conexión perdida', () => {
     expect(fireEvent.keyDown(window, { key: 'ArrowRight' })).toBe(true);
   });
 
-  it('desmontar cancela la espera', async () => {
-    await enSesion();
+  it('desmontar cierra la conexión y cancela la espera', async () => {
+    const { socket } = await enSesion();
     await usuario.click(boton('Finalizar'));
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     cleanup();
     expect(vi.getTimerCount()).toBe(0);
+    expect(socket.readyState).toBe(3);
   });
 });
 
@@ -461,8 +593,18 @@ describe('configuración que falla', () => {
     await usuario.type(campo, '3');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await usuario.click(boton('Ver al experto'));
-    expect(http.enviar).toHaveBeenCalledWith('/sesiones',
-      { entorno: 'cartpole', modo: 'experto', partidas: 3 });
+    expect(http.enviar).toHaveBeenCalledWith('/sesiones', { entorno: 'cartpole', modo: 'experto', partidas: 3,
+      vista: true });
+  });
+
+  it('sin máximo conocido deja pedir más de 1000 y el servidor lo comprueba', async () => {
+    const { api, http } = apiConSocket();
+    http.obtener.mockRejectedValueOnce(new Error('Perfil ilegible'));
+    await montar('cartpole', api);
+    await usuario.click(boton('Ver agente'));
+    await usuario.type(screen.getByRole('spinbutton', { name: 'Partidas del experto' }), '2000');
+    await usuario.click(boton('Ver al experto'));
+    expect(http.enviar.mock.calls[0][1]).toMatchObject({ partidas: 2000 });
   });
 });
 
@@ -473,12 +615,13 @@ describe('configuración que llega tarde', () => {
     http.obtener.mockReturnValueOnce(new Promise((resolver) => {
       responder = resolver;
     }));
-    http.obtener.mockResolvedValueOnce({ fps: 50, partidas_experto: 30 });
+    http.obtener.mockResolvedValueOnce({ fps: 50, partidas_experto: 30, partidas_maximas: 1000 });
     const vista = render(<ExplorarGenerar entorno="cartpole" api={api} />);
     vista.rerender(<ExplorarGenerar entorno="reacher" api={api} />);
     await avanzar(0);
-    await act(async () => responder({ fps: 50, partidas_experto: 15 }));
+    await act(async () => responder({ fps: 50, partidas_experto: 15, partidas_maximas: 10 }));
     expect(screen.getByRole('spinbutton')).toHaveValue(30);
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('max', '1000');
   });
 });
 
@@ -487,15 +630,16 @@ describe('pares recogidos', () => {
     const { api, sockets } = apiConSocket();
     await montar('cartpole', api);
     await usuario.click(boton('Iniciar sesión'));
-    const estado = (partida, paso, pares) => act(() => sockets[0].recibir(
-      { tipo: 'estado', partida, paso, retorno: paso, pares, esperando: false }));
+    act(() => sockets[0].abrir());
+    const progreso = (partida, paso) => act(() => sockets[0].recibir(
+      mensajes.progreso({ partida, paso, retorno: paso, esperando: false })));
     const terminar = (indice, pasos) => act(() => sockets[0].recibir(
-      { tipo: 'partida_terminada', partida: { indice, pasos, retorno: pasos, semilla: indice } }));
+      mensajes.partidaTerminada({ indice, pasos, retorno: pasos, semilla: indice })));
 
-    estado(1, 7, 7);
+    progreso(1, 7);
     expect(contador('Pares recogidos')).toBe(0);
     terminar(0, 10);
-    estado(2, 3, 13);
+    progreso(2, 3);
     expect(contador('Pares recogidos')).toBe(10);
     terminar(1, 5);
     expect(contador('Pares recogidos')).toBe(15);

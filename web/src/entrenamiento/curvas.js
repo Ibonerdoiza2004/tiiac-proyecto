@@ -7,13 +7,32 @@
 export const MAXIMO_PUNTOS = 1000;
 
 const NOMBRES = Object.freeze({
-  retorno_medio: 'Retorno medio',
-  retorno_validacion: 'Retorno de validación',
-  perdida_train: 'Pérdida en train',
-  perdida_validacion: 'Pérdida en validación',
-  recompensa_gail_media: 'Recompensa de GAIL',
-  discriminador_aciertos: 'Aciertos del discriminador',
+  'trpo/retorno_real_medio': 'Retorno medio al entrenar',
+  'trpo/recompensa_gail_media': 'Recompensa de GAIL',
+  'trpo/longitud_media': 'Duración media de las partidas',
+  'evaluacion/retorno_medio': 'Retorno de evaluación',
+  'validacion/retorno_medio': 'Retorno de validación',
+  'validacion/retorno_desviacion': 'Desviación del retorno de validación',
+  'discriminador/acierto_experto': 'Aciertos del discriminador con el experto',
+  'discriminador/acierto_agente': 'Aciertos del discriminador con el agente',
+  'discriminador/perdida': 'Pérdida del discriminador',
+  'bc/train/perdida': 'Pérdida en train',
+  'bc/val/perdida': 'Pérdida en validación',
+  'bc/val/acierto': 'Acierto en validación',
 });
+
+/**
+ * Medidas en el orden en que se ofrecen: primero las conocidas (en el orden de NOMBRES,
+ * que pone delante las que más dicen) y después las demás, como llegaron.
+ *
+ * @param {string[]} medidas
+ * @returns {string[]}
+ */
+export function ordenarMedidas(medidas) {
+  const conocidas = Object.keys(NOMBRES);
+  const posicion = (m) => (conocidas.includes(m) ? conocidas.indexOf(m) : conocidas.length);
+  return [...medidas].sort((a, b) => posicion(a) - posicion(b));
+}
 
 /**
  * Nombre legible de una medida; las desconocidas se muestran con espacios.

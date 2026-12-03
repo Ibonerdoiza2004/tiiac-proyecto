@@ -381,25 +381,6 @@ button:not(:disabled):hover {
   font-size: 12px;
 }
 
-.revision-tramo {
-  display: flex;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.revision-tramo label {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  font-size: 12px;
-  color: var(--apagado);
-}
-
-.revision-tramo input {
-  width: 80px;
-  padding: 4px 6px;
-}
-
 .revision-total {
   margin: 12px 0;
   font-size: 12px;
@@ -885,6 +866,60 @@ button:not(:disabled):hover {
 .controles-compactos button {
   padding: 4px 10px;
   font-size: 12px;
+}
+
+.cantidad {
+  margin-top: 8px;
+}
+
+.cantidad-partidas summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--apagado);
+}
+
+.cantidad-partidas ol {
+  margin: 6px 0 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--apagado);
+}
+
+.cantidad-partidas li.usada {
+  color: var(--tinta);
+}
+
+.cortados {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--linea);
+}
+
+.cortados h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.cortados-lista {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cortados-lista li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: 12px;
+  border-bottom: 1px solid var(--suave);
+}
+
+.cortados-lista .controles {
+  margin: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

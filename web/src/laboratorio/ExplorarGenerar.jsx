@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { MODOS } from '../api/laboratorio.js';
 import { METODOS } from '../api/entrenamiento.js';
@@ -11,7 +11,6 @@ import { accionDeTeclas, accionesBotones, ayudaTeclado, esTeclaDeJuego,
 import useSesionJuego, { FASES, FASES_OCUPADAS } from './useSesionJuego.js';
 import VistaEntorno from './VistaEntorno.jsx';
 
-const MAXIMO_PARTIDAS = 1000;
 // Tercera pestaña del panel, junto a los modos de una sesión de juego.
 const ENTRENAR = 'entrenar';
 const ETIQUETAS = {
@@ -21,10 +20,17 @@ const ETIQUETAS = {
 const EDITABLES = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
 const decimales = (valor) => valor.toLocaleString('es-ES', { maximumFractionDigits: 1 });
 
-function partidasValidas(texto) {
+/** Partidas escritas, o null si no valen (sin máximo conocido, el servidor lo comprueba). */
+function partidasValidas(texto, maximo) {
   const valor = /^\d+$/.test(String(texto).trim()) ? Number(texto) : NaN;
-  return Number.isInteger(valor) && valor >= 1 && valor <= MAXIMO_PARTIDAS ? valor : null;
+  return Number.isInteger(valor) && valor >= 1 && (maximo === null || valor <= maximo) ? valor : null;
 }
+
+/**
+ * Si la partida está parada esperando a empezar. Con el paso 0 puede ser eso o, en CartPole,
+ * que ya se empezó y espera una tecla de control: se distingue por la partida empezada.
+ */
+const esperaEmpezar = (estado, empezada) => estado.esperando && estado.paso === 0 && empezada !== estado.partida;
 
 /**
  * Panel «Explorar y generar» del Laboratorio: jugar a mano (CartPole y MountainCar), entrenar
@@ -45,6 +51,10 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
   const { fase, estado, sesion } = juego;
   const [modo, setModo] = useState(jugarAMano ? MODOS.MANUAL : MODOS.EXPERTO);
   const [partidas, setPartidas] = useState('');
+  const [maximo, setMaximo] = useState(null);
+  const [vista, setVista] = useState(true);
+  // Última partida que el jugador empezó (con cualquier tecla o con el botón).
+  const [empezada, setEmpezada] = useState(null);
   const [errorPartidas, setErrorPartidas] = useState(null);
   const [errorConfiguracion, setErrorConfiguracion] = useState(null);
   const [entrenando, setEntrenando] = useState(false);
@@ -58,9 +68,11 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
     setErrorPartidas(null);
     setErrorConfiguracion(null);
     let vigente = true;
+    setMaximo(null);
     api.configuracion(entorno).then((configuracion) => {
       if (vigente) {
         setPartidas(String(configuracion.partidas_experto));
+        setMaximo(configuracion.partidas_maximas ?? null);
       }
     }).catch((error) => {
       if (vigente) {
@@ -77,16 +89,38 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
     alCambiarOcupado?.(ocupado);
   }, [alCambiarOcupado, ocupado]);
 
-  const { enviarAccion } = juego;
+  const { enviarAccion, empezar: ordenEmpezar } = juego;
+  // El estado cambia en cada paso: los manejadores del teclado lo leen de aquí.
+  const ultimoEstado = useRef(estado);
+  ultimoEstado.current = estado;
+  const ultimaEmpezada = useRef(empezada);
+  ultimaEmpezada.current = empezada;
+  const empezar = () => {
+    setEmpezada(ultimoEstado.current.partida);
+    ordenEmpezar();
+  };
   useEffect(() => {
-    if (!jugando || sesion?.modo !== MODOS.MANUAL) {
+    if (!jugando || sesion?.argumentos?.modo !== MODOS.MANUAL) {
       return undefined;
     }
     const pulsadas = [];
     const actualizar = () => enviarAccion(accionDeTeclas(entorno, pulsadas));
     const abajo = (evento) => {
-      if (EDITABLES.has(evento.target?.tagName) || !esTeclaDeJuego(entorno, evento.key)) {
+      if (EDITABLES.has(evento.target?.tagName)) {
         return;
+      }
+      const porEmpezar = esperaEmpezar(ultimoEstado.current, ultimaEmpezada.current);
+      if (!esTeclaDeJuego(entorno, evento.key)) {
+        // Cualquier otra tecla empieza la partida que espera; una de control ya la empieza.
+        if (porEmpezar) {
+          evento.preventDefault();
+          setEmpezada(ultimoEstado.current.partida);
+          ordenEmpezar();
+        }
+        return;
+      }
+      if (porEmpezar) {
+        setEmpezada(ultimoEstado.current.partida);
       }
       evento.preventDefault();
       const tecla = normalizarTecla(evento.key);
@@ -116,26 +150,34 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
       window.removeEventListener('keyup', arriba);
       window.removeEventListener('blur', soltarTodo);
     };
-  }, [entorno, enviarAccion, jugando, sesion]);
+  }, [entorno, enviarAccion, jugando, ordenEmpezar, sesion]);
 
   const iniciar = () => {
+    setEmpezada(null);
     if (manual) {
       juego.iniciar({ entorno, modo });
       return;
     }
-    const cantidad = partidasValidas(partidas);
+    const cantidad = partidasValidas(partidas, maximo);
     if (cantidad === null) {
-      setErrorPartidas(`Escribe un número entero de partidas entre 1 y ${MAXIMO_PARTIDAS}.`);
+      setErrorPartidas(maximo === null ? 'Escribe un número entero de partidas, 1 o más.'
+        : `Escribe un número entero de partidas entre 1 y ${maximo}.`);
       return;
     }
     setErrorPartidas(null);
-    juego.iniciar({ entorno, modo, partidas: cantidad });
+    juego.iniciar({ entorno, modo, partidas: cantidad, vista });
   };
 
   const botones = accionesBotones(entorno);
-  const etiqueta = jugando ? (estado.esperando ? 'Esperando tecla' : 'En marcha') : ETIQUETAS[fase];
-  const aviso = jugando && sesion?.modo === MODOS.MANUAL ? ayudaTeclado(entorno) : undefined;
-  const objetivo = sesion?.partidas;
+  const aMano = jugando && sesion?.argumentos?.modo === MODOS.MANUAL;
+  const etiqueta = jugando
+    ? (esperaEmpezar(estado, empezada) ? 'Esperando para empezar' : estado.esperando ? 'Esperando tecla' : 'En marcha')
+    : ETIQUETAS[fase];
+  const aviso = aMano
+    ? (esperaEmpezar(estado, empezada) ? 'Pulsa cualquier tecla para empezar la partida.' : ayudaTeclado(entorno))
+    : undefined;
+  const objetivo = sesion?.argumentos?.partidas;
+  const sinVista = jugando && sesion?.argumentos?.vista === false;
   // Solo las terminadas: la partida en curso no se guarda si no termina.
   const paresRecogidos = juego.terminadas.reduce((total, partida) => total + partida.pasos, 0);
 
@@ -163,7 +205,7 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
       ) : (
         <>
           <label className="campo campo-corto">Partidas del experto
-            <input type="number" inputMode="numeric" min="1" max={MAXIMO_PARTIDAS} value={partidas}
+            <input type="number" inputMode="numeric" min="1" max={maximo ?? undefined} value={partidas}
               disabled={ocupado} aria-invalid={Boolean(errorPartidas)}
               aria-describedby={errorPartidas ? 'error-partidas' : undefined}
               onChange={(e) => {
@@ -178,6 +220,10 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
             </p>
           ) : null}
           {errorPartidas ? <p className="error" id="error-partidas">{errorPartidas}</p> : null}
+          <label className="casilla">
+            <input type="checkbox" checked={vista} disabled={ocupado} onChange={(e) => setVista(e.target.checked)} />
+            Ver las partidas (sin vista, juega a toda velocidad y solo se ven los contadores)
+          </label>
           <p className="nota">El experto juega con su política estocástica, una semilla por partida.</p>
         </>
       )}
@@ -187,7 +233,8 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
           alGuardar={juego.guardar} alDescartar={juego.descartar} />
       ) : (
         <>
-          <VistaEntorno imagen={juego.imagen} nombre={nombre} estado={etiqueta} aviso={aviso} />
+          <VistaEntorno imagen={juego.imagen} nombre={nombre} estado={etiqueta} aviso={aviso}
+            vacia={sinVista ? 'Sin vista: el experto juega a toda velocidad.' : undefined} />
           <dl className="contadores">
             <div><dt>Partida</dt><dd>{estado.partida}{objetivo ? ` / ${objetivo}` : ''}</dd></div>
             <div><dt>Puntuación</dt><dd>{decimales(estado.retorno)}</dd></div>
@@ -204,11 +251,19 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
                 {manual ? 'Iniciar sesión' : 'Ver al experto'}
               </button>
             )}
-            {jugando && sesion?.modo === MODOS.MANUAL && botones ? (
+            {aMano && esperaEmpezar(estado, empezada) ? (
+              <button type="button" onClick={empezar}>Empezar partida</button>
+            ) : null}
+            {aMano && botones ? (
               <>
                 {[['izquierda', '←', 'Izquierda'], ['derecha', '→', 'Derecha']].map(([lado, flecha, texto]) => (
                   <button key={lado} type="button" aria-label={texto}
-                    onPointerDown={() => enviarAccion(botones[lado])}
+                    onPointerDown={() => {
+                      if (esperaEmpezar(estado, empezada)) {
+                        setEmpezada(estado.partida);
+                      }
+                      enviarAccion(botones[lado]);
+                    }}
                     onPointerUp={() => enviarAccion(null)} onPointerLeave={() => enviarAccion(null)}
                     onPointerCancel={() => enviarAccion(null)}>{flecha}</button>
                 ))}
@@ -225,7 +280,7 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
       ) : null}
       </>
       )}
-      {juego.error ? <p className="error" role="alert">{juego.error}</p> : null}
+      {juego.error && !entrenar ? <p className="error" role="alert">{juego.error}</p> : null}
     </article>
   );
 }

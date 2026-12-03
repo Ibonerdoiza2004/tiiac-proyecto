@@ -609,33 +609,34 @@ comprobar con sus huellas y, si alguno está estropeado (un `modelo.zip` vaciado
 de un modelo o de un entorno, sigue con los demás y sale con 1. `--entorno` elige
 entornos y `--sin-entrega` deja solo los congelados.
 
-Hecho hasta ahora: las pestañas, el selector de entorno y, en el Laboratorio, «Jugar tú»
-(CartPole y MountainCar, con las flechas o A y D) y «Ver agente» (los cinco entornos), con
-contadores de partidas y pares y la revisión de qué partidas y pares guardar; y
-«Entrenar experto» y «Entrenar e imitar» (GAIL y BC): formulario con todos los
-hiperparámetros del perfil, elección de demostraciones, curvas en directo, vista de las
-partidas (experto y GAIL) y pausar, reanudar y finalizar. En Comparar: elegir modelos de la
-biblioteca (y el agente aleatorio como referencia) y cuántas partidas (por defecto, las de
-la evaluación de la E1, con su semilla), verlas jugar si se quiere, pausar, reanudar,
-finalizar con lo jugado o cancelar, y resultados en directo (media ± desviación, última
-partida, puntuación de cada partida e historial de entrenamiento de cada modelo); las
-comparaciones anteriores se vuelven a abrir desde la lista. Comparar tiene ya toda su
-API real: la biblioteca, crear la comparación (`POST /api/comparaciones`, con el formato
-de `web/src/api/comparar.js`) y seguir el trabajo (protocolo de `/api/trabajos`). En la
-Biblioteca: modelos y demostraciones del entorno (con filtro por tipo), el detalle de cada
-uno (origen, fecha, artefacto de W&B y lo principal de su entrenamiento o de sus
-partidas), las partidas de unas demostraciones (pasos, retorno y si son de train o de
-validación) y crear un subconjunto eligiendo partidas enteras de un conjunto; los
-subconjuntos aparecen después para entrenar. Las listas y el detalle usan la API real
-(`/api/biblioteca/modelos`, `/demostraciones` y `/{id}`); ver las partidas y crear el
-subconjunto llegan con `biblioteca-api`, y lo que espera la interfaz está descrito en
-`web/src/api/biblioteca.js`. Por defecto, mientras no está todo el backend, la interfaz usa uno simulado en el navegador
-(`web/src/simulado/`): CartPole y MountainCar con las ecuaciones de Gymnasium,
-animaciones de ejemplo en los demás y curvas de entrenamiento y retornos inventados; no
-entrena ni guarda nada de verdad. Los
-hiperparámetros del simulado, las partidas y la semilla de la evaluación y el reparto de
-las demostraciones en train y validación salen de `configs/` con `npm run perfiles` (un test avisa si no están al día). Con
-`VITE_API=real npm run dev` usa el backend real.
+Hecho hasta ahora, todo con la API real y el protocolo único de `/api/trabajos`: las
+pestañas y el selector de entorno; en el Laboratorio, «Jugar tú» (CartPole y MountainCar:
+cada partida empieza con cualquier tecla o el botón «Empezar partida», y después se juega
+con las flechas o A y D) y «Ver agente» (los cinco entornos, con o sin vista), con
+contadores de partidas y pares y la revisión de qué partidas guardar, enteras; «Entrenar
+experto» y «Entrenar e imitar» (GAIL y BC): formulario con todos los hiperparámetros del
+perfil, elección de demostraciones y de cuántas partidas de train usar (con el retorno y
+el orden de train de cada una), curvas en directo, vista de las partidas (experto y GAIL),
+pausar, reanudar, finalizar (guarda lo entrenado) y cancelar (con confirmación), reconexión
+si se pierde la conexión y una lista de entrenamientos cortados para reanudarlos o
+descartarlos. En Comparar: elegir modelos de la biblioteca (y el agente aleatorio como
+referencia) y cuántas partidas (por defecto, las de la evaluación de la E1, con su
+semilla), verlas jugar si se quiere, pausar, reanudar, finalizar con lo jugado o cancelar,
+y resultados en directo (media ± desviación, última partida, puntuación de cada partida e
+historial de entrenamiento de cada modelo); las comparaciones anteriores se vuelven a abrir
+desde la lista. En la Biblioteca: modelos y demostraciones del entorno (con filtro por
+tipo), el detalle de cada uno, las partidas de unas demostraciones (pasos, retorno y si
+son de train o de validación) y crear un subconjunto eligiendo partidas enteras de un
+conjunto. Los clientes de cada pestaña están en `web/src/api/`.
+
+El frontend usa la API real por defecto (`npm run dev` con `python -m src.app` en marcha).
+Con `VITE_API=simulado npm run dev` usa un backend simulado en el navegador
+(`web/src/simulado/`), con el mismo protocolo de trabajos y los mismos errores: CartPole y
+MountainCar con las ecuaciones de Gymnasium, animaciones de ejemplo en los demás y curvas
+de entrenamiento y retornos inventados; no entrena ni guarda nada de verdad. Lo usan Vitest
+y Playwright, para no necesitar Python. Sus valores salen de `configs/` con
+`npm run perfiles` (hiperparámetros, evaluación de la E1, reparto de las demostraciones y
+la sección `laboratorio` de `dashboard.yaml`); un test avisa si no están al día.
 
 ## Estructura del repositorio
 

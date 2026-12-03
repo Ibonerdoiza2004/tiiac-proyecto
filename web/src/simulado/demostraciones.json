@@ -1,22 +1,27 @@
 {
   "acrobot": {
     "partidas_train": 10,
-    "partidas_validacion": 5
+    "partidas_validacion": 5,
+    "semilla": 2000
   },
   "cartpole": {
     "partidas_train": 10,
-    "partidas_validacion": 5
+    "partidas_validacion": 5,
+    "semilla": 2000
   },
   "halfcheetah": {
     "partidas_train": 25,
-    "partidas_validacion": 5
+    "partidas_validacion": 5,
+    "semilla": 2000
   },
   "mountaincar": {
     "partidas_train": 10,
-    "partidas_validacion": 5
+    "partidas_validacion": 5,
+    "semilla": 2000
   },
   "reacher": {
     "partidas_train": 25,
-    "partidas_validacion": 5
+    "partidas_validacion": 5,
+    "semilla": 2000
   }
 }

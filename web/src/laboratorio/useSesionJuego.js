@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { ErrorApi } from '../api/http.js';
+import { PARTIDA_TERMINADA } from '../api/laboratorio.js';
+import { ESTADOS_FINALES, ESTADOS_TRABAJO } from '../api/trabajos.js';
 import { ESTADOS_CONEXION } from '../api/websocket.js';
 
 /** Fases de una sesión de juego. */
@@ -18,35 +21,44 @@ export const FASES_OCUPADAS = Object.freeze(new Set([FASES.PREPARANDO, FASES.JUG
   FASES.TERMINANDO, FASES.REVISION, FASES.GUARDANDO]));
 
 /**
- * Milisegundos que se espera sesion_terminada tras pedir finalizar. Hace falta además de
+ * Milisegundos que se espera el estado final tras pedir finalizar. Hace falta además de
  * vigilar el cierre: un servidor colgado o una red cortada no siempre cierran el WebSocket.
  */
 export const ESPERA_FIN_MS = 10_000;
 
-const CONEXION_PERDIDA = 'Se perdió la conexión con el servidor. Las partidas de esta sesión no se han guardado.';
-const FIN_SIN_RESPUESTA = 'El servidor no respondió al finalizar. Las partidas de esta sesión no se han guardado.';
+const NO_GUARDADAS = 'Las partidas de esta sesión no se han guardado.';
+const CONEXION_PERDIDA = `Se perdió la conexión con el servidor. ${NO_GUARDADAS}`;
+const FIN_SIN_RESPUESTA = `El servidor no respondió al finalizar. ${NO_GUARDADAS}`;
 const AUN_CONECTANDO = 'Todavía se está conectando con el servidor: vuelve a intentarlo en un momento.';
+const OCUPADO = 'El servidor está ocupado con otros trabajos: prueba en un rato.';
+const SIN_PARTIDAS = 'La sesión terminó sin ninguna partida completa: no hay nada que guardar.';
 
-const ESTADO_INICIAL = { partida: 1, paso: 0, retorno: 0, pares: 0, esperando: false };
+/** Estado antes del primer progreso. */
+export const ESTADO_INICIAL = Object.freeze({ partida: 1, paso: 0, retorno: 0, esperando: false });
 
 const mensajeDe = (error) => (error instanceof Error ? error.message : String(error));
+const sinPunto = (texto) => texto.replace(/[.\s]+$/, '');
 
 /** Por qué se perdió la sesión: el error del servidor si avisó antes de cerrar. */
-const motivoCierre = (cierre) => (cierre?.error
-  ? `${cierre.error.replace(/[.\s]+$/, '')}. Las partidas de esta sesión no se han guardado.`
-  : CONEXION_PERDIDA);
+const motivoCierre = (cierre) => (cierre?.error ? `${sinPunto(cierre.error)}. ${NO_GUARDADAS}` : CONEXION_PERDIDA);
+
+/** Añade una partida terminada si no estaba (el historial y el directo pueden repetirla). */
+const conPartida = (partidas, partida) => (partida && !partidas.some((p) => p.indice === partida.indice)
+  ? [...partidas, partida].sort((a, b) => a.indice - b.indice) : partidas);
 
 /**
- * Sesión de «Jugar tú» o «Ver agente»: la crea, se conecta, recibe imágenes y progreso,
- * la termina y guarda o descarta sus partidas.
+ * Sesión de «Jugar tú» o «Ver agente» con el protocolo único de trabajos: la crea, la
+ * sigue por /api/trabajos/{id} (imágenes, progreso y partidas terminadas), la termina y
+ * guarda o descarta sus partidas.
  *
- * Si la conexión se cierra antes de sesion_terminada, o esta no llega en ESPERA_FIN_MS
- * tras finalizar, la sesión vuelve a INACTIVA con un error.
+ * Una sesión vive mientras la sigue alguna pestaña: si la conexión se cierra antes del
+ * estado final, o este no llega en ESPERA_FIN_MS tras finalizar, la sesión se da por
+ * perdida y vuelve a INACTIVA con un error.
  *
  * @param {import('../api/laboratorio.js').ApiLaboratorio} api
  * @returns {object} Estado de la sesión (fase, sesion, estado, imagen, partidas,
- *   terminadas, error, guardado) y acciones (iniciar, enviarAccion, finalizar, guardar
- *   y descartar).
+ *   terminadas, error, guardado) y acciones (iniciar, enviarAccion, empezar, finalizar,
+ *   guardar y descartar).
  */
 export default function useSesionJuego(api) {
   const [fase, setFase] = useState(FASES.INACTIVA);
@@ -58,7 +70,9 @@ export default function useSesionJuego(api) {
   const [error, setError] = useState(null);
   const [guardado, setGuardado] = useState(null);
   const conexion = useRef(null);
+  const ultimo = useRef(null);
   const esperaFin = useRef(null);
+  const montado = useRef(true);
 
   const cerrarConexion = useCallback(() => {
     clearTimeout(esperaFin.current);
@@ -72,9 +86,29 @@ export default function useSesionJuego(api) {
     setError(motivo);
   }, [cerrarConexion]);
 
-  useEffect(() => cerrarConexion, [cerrarConexion]);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+      cerrarConexion();
+    };
+  }, [cerrarConexion]);
 
-  const iniciar = useCallback(async ({ entorno, modo, partidas: pedidas }) => {
+  const alTerminar = useCallback((trabajo) => {
+    clearTimeout(esperaFin.current);
+    if (trabajo.estado === ESTADOS_TRABAJO.TERMINADO) {
+      const todas = trabajo.resultado?.partidas ?? [];
+      setPartidas(todas);
+      setFase(todas.length ? FASES.REVISION : FASES.INACTIVA);
+      setError(todas.length ? null : SIN_PARTIDAS);
+    } else {
+      setFase(FASES.INACTIVA);
+      setError(trabajo.estado === ESTADOS_TRABAJO.CANCELADO ? `La sesión se canceló. ${NO_GUARDADAS}`
+        : `${trabajo.error ? `${sinPunto(trabajo.error)}. ` : 'La sesión falló. '}${NO_GUARDADAS}`);
+    }
+  }, []);
+
+  const iniciar = useCallback(async ({ entorno, modo, partidas: pedidas, vista }) => {
     cerrarConexion();
     setFase(FASES.PREPARANDO);
     setError(null);
@@ -83,67 +117,104 @@ export default function useSesionJuego(api) {
     setEstado(ESTADO_INICIAL);
     setTerminadas([]);
     setPartidas([]);
+    ultimo.current = null;
+    let nueva;
     try {
-      const nueva = await api.crearSesion({ entorno, modo, ...(pedidas ? { partidas: pedidas } : {}) });
-      setSesion(nueva);
-      conexion.current = api.conectar(nueva.id, {
-        alEstado: setEstado,
-        alImagen: setImagen,
-        alTerminarPartida: (partida) => setTerminadas((anteriores) => [...anteriores, partida]),
-        alTerminarSesion: (todas) => {
-          cerrarConexion();
-          setPartidas(todas);
-          setFase(todas.length ? FASES.REVISION : FASES.INACTIVA);
-          if (!todas.length) {
-            setError('La sesión terminó sin ninguna partida completa: no hay nada que guardar.');
-          }
-        },
-        alError: (e) => setError(mensajeDe(e)),
-        // Solo hay conexión en JUGANDO y TERMINANDO: al recibir sesion_terminada se cierra
-        // desde aquí, y cerrar() ya no avisa.
-        alCambiarEstado: (nuevoEstado, cierre) => {
-          if (nuevoEstado === ESTADOS_CONEXION.CERRADA) {
-            abandonar(motivoCierre(cierre));
-          }
-        },
-      });
-      setFase(FASES.JUGANDO);
+      nueva = await api.crearSesion({ entorno, modo, ...(pedidas ? { partidas: pedidas } : {}),
+        ...(vista === undefined ? {} : { vista }) });
     } catch (e) {
-      setFase(FASES.INACTIVA);
-      setError(mensajeDe(e));
-    }
-  }, [abandonar, api, cerrarConexion]);
-
-  const enviarAccion = useCallback((accion) => conexion.current?.enviarAccion(accion) ?? false, []);
-
-  const finalizar = useCallback(() => {
-    if (!conexion.current) {
+      if (montado.current) {
+        setFase(FASES.INACTIVA);
+        setError(e instanceof ErrorApi && e.estado === 503 ? OCUPADO : mensajeDe(e));
+      }
       return;
     }
+    if (!montado.current) {
+      return;
+    }
+    setSesion(nueva);
+    setFase(FASES.JUGANDO);
+    // El cliente avisa de «conectando» dentro de esta llamada, cuando propia aún es null.
+    let propia = null;
+    propia = api.seguir(nueva.id, {
+      alEstado: (trabajo) => {
+        ultimo.current = trabajo;
+        setSesion(trabajo);
+        if (ESTADOS_FINALES.has(trabajo.estado)) {
+          alTerminar(trabajo);
+        }
+      },
+      alHistorial: ({ progreso, eventos }) => {
+        setEstado(progreso.at(-1) ?? ESTADO_INICIAL);
+        setTerminadas(eventos.filter((e) => e.tipo === PARTIDA_TERMINADA)
+          .reduce((todas, e) => conPartida(todas, e.partida), []));
+      },
+      alProgreso: (medidas) => setEstado(medidas),
+      alEvento: (evento) => {
+        if (evento.tipo === PARTIDA_TERMINADA) {
+          setTerminadas((anteriores) => conPartida(anteriores, evento.partida));
+        }
+      },
+      alImagen: setImagen,
+      alError: (e) => setError(mensajeDe(e)),
+      // El servidor cierra tras el estado final; cerrar antes es perder la sesión.
+      alCambiarEstado: (estadoConexion, cierre) => {
+        if (estadoConexion !== ESTADOS_CONEXION.CERRADA || conexion.current !== propia) {
+          return;
+        }
+        if (ESTADOS_FINALES.has(ultimo.current?.estado)) {
+          conexion.current = null;
+        } else {
+          abandonar(motivoCierre(cierre));
+        }
+      },
+    });
+    conexion.current = propia;
+  }, [abandonar, alTerminar, api, cerrarConexion]);
+
+  const ordenar = useCallback((orden) => {
+    if (!conexion.current) {
+      return false;
+    }
+    if (conexion.current.ordenar(orden)) {
+      return true;
+    }
+    // Aún conectando se puede reintentar; si no, la conexión se ha perdido.
+    if (conexion.current.conectando?.()) {
+      setError(AUN_CONECTANDO);
+    } else {
+      abandonar(CONEXION_PERDIDA);
+    }
+    return false;
+  }, [abandonar]);
+
+  const enviarAccion = useCallback((accion) => ordenar({ tipo: 'accion', accion }), [ordenar]);
+  const empezar = useCallback(() => ordenar({ tipo: 'empezar' }), [ordenar]);
+
+  const finalizar = useCallback(() => {
     setError(null);  // antes de enviar: la respuesta puede llegar dentro del envío
-    if (!conexion.current.finalizar()) {
-      // Aún conectando se puede reintentar; si no, la conexión se ha perdido.
-      if (conexion.current.conectando?.()) {
-        setError(AUN_CONECTANDO);
-      } else {
-        abandonar(CONEXION_PERDIDA);
-      }
+    if (!ordenar({ tipo: 'finalizar' }) || ESTADOS_FINALES.has(ultimo.current?.estado)) {
       return;
     }
     setFase(FASES.TERMINANDO);
     clearTimeout(esperaFin.current);
     esperaFin.current = setTimeout(() => abandonar(FIN_SIN_RESPUESTA), ESPERA_FIN_MS);
-  }, [abandonar]);
+  }, [abandonar, ordenar]);
 
-  const guardar = useCallback(async (nombre, seleccion) => {
+  const guardar = useCallback(async (nombre, indices) => {
     setFase(FASES.GUARDANDO);
     setError(null);
     try {
-      setGuardado(await api.guardar(sesion.id, { nombre: nombre.trim(), partidas: seleccion }));
-      setFase(FASES.GUARDADA);
+      const resultado = await api.guardar(sesion.id, { nombre: nombre.trim(), partidas: indices });
+      if (montado.current) {
+        setGuardado(resultado);
+        setFase(FASES.GUARDADA);
+      }
     } catch (e) {
-      setFase(FASES.REVISION);
-      setError(mensajeDe(e));
+      if (montado.current) {
+        setFase(FASES.REVISION);
+        setError(mensajeDe(e));
+      }
     }
   }, [api, sesion]);
 
@@ -151,13 +222,17 @@ export default function useSesionJuego(api) {
     setError(null);
     try {
       await api.descartar(sesion.id);
-      setFase(FASES.INACTIVA);
-      setPartidas([]);
+      if (montado.current) {
+        setFase(FASES.INACTIVA);
+        setPartidas([]);
+      }
     } catch (e) {
-      setError(mensajeDe(e));
+      if (montado.current) {
+        setError(mensajeDe(e));
+      }
     }
   }, [api, sesion]);
 
   return { fase, sesion, estado, imagen, terminadas, partidas, error, guardado,
-    iniciar, enviarAccion, finalizar, guardar, descartar };
+    iniciar, enviarAccion, empezar, finalizar, guardar, descartar };
 }

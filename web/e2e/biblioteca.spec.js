@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// Con el backend simulado (VITE_API sin definir): los modelos y las partidas son inventados,
+// Con el backend simulado (VITE_API=simulado): los modelos y las partidas son inventados,
 // pero el reparto en train y validación sale de configs/ y el recorrido es el real.
 
 const navegacion = (page) => page.getByRole('navigation', { name: 'Navegación principal' });

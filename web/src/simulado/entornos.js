@@ -82,14 +82,11 @@ export function pasoMountainCar([posicion, velocidad], accion) {
  * @property {(accion: number) => {recompensa: number, terminado: boolean,
  *   truncado: boolean}} paso Avanza un paso.
  * @property {(aleatorio: () => number) => number} accionExperto Acción del «experto».
- * @property {number | null} accionSinTecla Acción si no hay tecla pulsada, o null si
- *   la partida se para (CartPole, que no tiene acción de no hacer nada).
  * @property {() => {estado: number[], paso: number}} foto Lo necesario para dibujar.
  */
 
 const ESPECIFICACIONES = {
   cartpole: {
-    accionSinTecla: null,
     inicial: (a) => Array.from({ length: 4 }, () => uniforme(a, -0.05, 0.05)),
     paso: (estado, accion) => {
       const siguiente = pasoCartPole(estado, accion);
@@ -101,8 +98,6 @@ const ESPECIFICACIONES = {
     experto: ([, , theta, w], a) => (a() < 0.05 ? (a() < 0.5 ? 0 : 1) : (theta + 0.3 * w > 0 ? 1 : 0)),
   },
   mountaincar: {
-    // Sin tecla, el coche no acelera (acción 1): pendiente de confirmar en el backend.
-    accionSinTecla: 1,
     inicial: (a) => [uniforme(a, -0.6, -0.4), 0],
     paso: (estado, accion) => {
       const siguiente = pasoMountainCar(estado, accion);
@@ -119,7 +114,6 @@ const EJEMPLO = { acrobot: 120, reacher: 50, halfcheetah: 150 };
 function especificacionEjemplo(entorno) {
   const pasos = EJEMPLO[entorno];
   return {
-    accionSinTecla: null,
     inicial: (a) => [uniforme(a, 0, 2 * Math.PI)],
     paso: ([fase]) => ({ siguiente: [fase + 0.15], recompensa: entorno === 'acrobot' ? -1 : 1,
       terminado: false }),
@@ -156,16 +150,18 @@ export function crearSimulacion(entorno, aleatorio) {
       return { recompensa, terminado, truncado: !terminado && pasos >= especificacion.maxPasos };
     },
     accionExperto: (a) => especificacion.experto(estado, a),
-    accionSinTecla: especificacion.accionSinTecla,
     foto: () => ({ estado: [...estado], paso: pasos }),
   };
 }
 
-/** Imágenes por segundo (render_fps de Gymnasium) y partidas del perfil por entorno. */
+/**
+ * Imágenes por segundo de cada entorno (render_fps de Gymnasium). Lo demás de la
+ * configuración de juego sale de configs/ (laboratorio.json y demostraciones.json).
+ */
 export const CONFIGURACION_SIMULADA = Object.freeze({
-  cartpole: { fps: 50, partidas_experto: 15 },
-  mountaincar: { fps: 30, partidas_experto: 15 },
-  acrobot: { fps: 15, partidas_experto: 15 },
-  reacher: { fps: 50, partidas_experto: 30 },
-  halfcheetah: { fps: 20, partidas_experto: 30 },
+  cartpole: { fps: 50 },
+  mountaincar: { fps: 30 },
+  acrobot: { fps: 15 },
+  reacher: { fps: 50 },
+  halfcheetah: { fps: 20 },
 });

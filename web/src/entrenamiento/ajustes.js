@@ -177,8 +177,36 @@ export function duracionEditada(esquema, valores) {
 }
 
 /**
+ * Duración de un entrenamiento con unos ajustes ya enviados (los de un entrenamiento
+ * cortado), como duracionEditada pero sin pasar por el formulario: lo que no esté en los
+ * ajustes sale del perfil.
+ *
+ * @param {import('../api/entrenamiento.js').EsquemaAjustes} esquema
+ * @param {object | null | undefined} ajustes Anidados como en configs/.
+ * @returns {number | null} null si los valores que dan la duración no son números positivos.
+ */
+export function duracionDeAjustes(esquema, ajustes) {
+  const { total, campo, bloque } = esquema.duracion;
+  if (!campo) {
+    return total;
+  }
+  const hojas = new Map(hojasDeAjustes(ajustes ?? {}));
+  const campos = camposPorRuta(esquema);
+  const leer = (id) => {
+    const valor = hojas.has(id) ? hojas.get(id) : campos.get(id)?.valor;
+    return typeof valor === 'number' && Number.isFinite(valor) && valor > 0 ? valor : null;
+  };
+  const valor = leer(campo);
+  if (valor === null || !bloque) {
+    return valor;
+  }
+  const tamano = leer(bloque);
+  return tamano === null ? null : Math.ceil(valor / tamano) * tamano;
+}
+
+/**
  * Campos de un esquema por su ruta completa en configs/, para comprobar ajustes ya
- * construidos (lo usa el backend simulado, como hará el real).
+ * construidos (lo usa el backend simulado; el real lo hace en src/app/ajustes.py).
  *
  * @param {import('../api/entrenamiento.js').EsquemaAjustes} esquema
  * @returns {Map<string, import('../api/entrenamiento.js').CampoAjuste>}

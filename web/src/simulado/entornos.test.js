@@ -101,11 +101,6 @@ describe('crearSimulacion', () => {
         pasos, truncado: true, terminado: false });
     });
 
-  it('sin tecla CartPole se para y MountainCar no acelera', () => {
-    expect(crearSimulacion('cartpole', crearAleatorio(0)).accionSinTecla).toBeNull();
-    expect(crearSimulacion('mountaincar', crearAleatorio(0)).accionSinTecla).toBe(1);
-  });
-
   it('reiniciar empieza otra partida y la misma semilla da las mismas partidas', () => {
     const a = crearSimulacion('cartpole', crearAleatorio(5));
     const b = crearSimulacion('cartpole', crearAleatorio(5));

@@ -1,0 +1,10 @@
+{
+  "jugar_a_mano": [
+    "cartpole",
+    "mountaincar"
+  ],
+  "partidas_maximas": 1000,
+  "accion_sin_tecla": {
+    "mountaincar": 1
+  }
+}

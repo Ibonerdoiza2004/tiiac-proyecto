@@ -18,9 +18,10 @@ const IMITAR = [METODOS.GAIL, METODOS.BC];
  *   los entrenamientos.
  * @param {(ocupado: boolean) => void} [props.alCambiarOcupado] Avisa si alguno de los dos
  *   paneles tiene algo en marcha.
+ * @param {number} [props.visita] Cambia al volver a la pestaña: se refrescan las listas.
  * @returns {JSX.Element} Contenido de la pestaña.
  */
-export default function Laboratorio({ entorno, api, apiEntrenamiento, alCambiarOcupado }) {
+export default function Laboratorio({ entorno, api, apiEntrenamiento, alCambiarOcupado, visita = 0 }) {
   const [ocupados, setOcupados] = useState({ explorar: false, imitar: false });
   const avisarExplorar = useCallback((ocupado) => setOcupados((o) => ({ ...o, explorar: ocupado })), []);
   const avisarImitar = useCallback((ocupado) => setOcupados((o) => ({ ...o, imitar: ocupado })), []);
@@ -39,7 +40,7 @@ export default function Laboratorio({ entorno, api, apiEntrenamiento, alCambiarO
         <h2 id="panel-entrenar">Entrenar e imitar</h2>
         <p className="nota">Entrena GAIL o BC con las demostraciones que elijas.</p>
         <PanelEntrenamiento key={entorno} entorno={entorno} api={apiEntrenamiento} metodos={IMITAR}
-          alCambiarOcupado={avisarImitar} />
+          alCambiarOcupado={avisarImitar} visita={visita} />
       </article>
     </section>
   );

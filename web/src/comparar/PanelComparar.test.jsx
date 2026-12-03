@@ -63,9 +63,15 @@ async function comparar(api, { partidas = '3', vista = false } = {}) {
 }
 
 describe('leerPartidas', () => {
+  it('sin máximo del servidor solo pide un entero positivo', () => {
+    expect(leerPartidas('5000')).toBe(5000);
+    expect(leerPartidas('0')).toBeNull();
+    expect(leerPartidas('')).toBeUndefined();
+  });
+
   it.each([['', undefined], ['  ', undefined], ['1', 1], [' 50 ', 50], ['1000', 1000], ['0', null],
     ['1001', null], ['2.5', null], ['-3', null], ['1e2', null], ['abc', null]])('%j → %j', (texto, valor) => {
-    expect(leerPartidas(texto)).toBe(valor);
+    expect(leerPartidas(texto, 1000)).toBe(valor);
   });
 });
 
@@ -298,7 +304,7 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     expect(screen.getByText('no válido: falta politica.pt')).toBeInTheDocument();
   });
 
-  it('sigue el trabajo por /trabajos/{id} y manda la petición propuesta', async () => {
+  it('sigue el trabajo por /trabajos/{id} y crea con POST /comparaciones', async () => {
     const { http, socket } = await enMarcha();
     expect(http.enviar).toHaveBeenCalledWith('/comparaciones', { entorno: 'cartpole', modelos: ['exp'],
       aleatorio: true, vista: false }, expect.objectContaining({ senal: expect.any(AbortSignal) }));

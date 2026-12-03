@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 
 import { TIPOS_MODELO } from '../api/biblioteca.js';
+import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
 import { buscarEntorno } from '../entornos.js';
 import DetalleElemento from './DetalleElemento.jsx';
@@ -19,9 +20,10 @@ const Estado = ({ elemento }) => (elemento.valido ? 'Válido'
  * @param {object} props
  * @param {string} props.entorno Clave del entorno.
  * @param {import('../api/biblioteca.js').ApiBiblioteca} props.api
+ * @param {number} [props.visita] Al cambiar (se vuelve a la pestaña), refresca las listas.
  * @returns {JSX.Element}
  */
-export default function PanelBiblioteca({ entorno, api }) {
+export default function PanelBiblioteca({ entorno, api, visita = 0 }) {
   const id = useId();
   const { nombre } = buscarEntorno(entorno);
   const [seccion, setSeccion] = useState('modelos');
@@ -30,6 +32,10 @@ export default function PanelBiblioteca({ entorno, api }) {
   const [aviso, setAviso] = useState(null);
   const modelos = useCarga(() => api.modelos(entorno), `modelos:${entorno}`);
   const demostraciones = useCarga(() => api.demostraciones(entorno), `demostraciones:${entorno}`);
+  useAlVolver(visita, () => {
+    modelos.recargar();
+    demostraciones.recargar();
+  });
   const lista = seccion === 'modelos' ? modelos : demostraciones;
 
   useEffect(() => {
