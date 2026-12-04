@@ -1,0 +1,51 @@
+# Lo que no entra en la imagen de Docker. Datos, pesos, la biblioteca y la clave de W&B
+# nunca: la biblioteca vive en un volumen y la clave llega como variable de entorno.
+
+# ---- control de versiones (el commit llega como argumento al construir) ----
+.git
+.github
+.gitignore
+
+# ---- secretos ----
+.env
+.env.*
+.netrc
+_netrc
+
+# ---- datos, pesos y biblioteca ----
+data
+checkpoints
+biblioteca
+wandb
+mlruns
+runs
+*.pt
+*.pth
+*.ckpt
+*.npz
+MUJOCO_LOG.TXT
+
+# ---- entornos y cachés ----
+.venv
+venv
+env
+.conda
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.ipynb_checkpoints
+
+# ---- frontend: se instala y se compila dentro de la imagen ----
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+web/blob-report
+
+# ---- recetas de Docker y documentos que el contenedor no usa ----
+Dockerfile
+compose.yaml
+.dockerignore
+docs

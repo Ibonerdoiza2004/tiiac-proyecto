@@ -8,7 +8,7 @@
 Necesita una sesión de W&B con acceso al proyecto (wandb login). Descarga en la
 carpeta aplicativo.biblioteca de la configuración y comprueba las huellas de los
 congelados, como run.py --descargar. Se puede repetir: lo que ya está no se vuelve
-a descargar. Es lo mismo que hará el contenedor de Docker al arrancar.
+a descargar. Es lo que hace el contenedor de Docker al arrancar (scripts/arrancar_docker.sh).
 
 Sale con 0 si todo fue bien, 1 si algún entorno falló (los demás siguen) y 2 si la
 configuración no es válida.
