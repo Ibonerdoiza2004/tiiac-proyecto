@@ -1,0 +1,158 @@
+# Tareas habituales del proyecto, con go-task (versión en el README).
+#
+#   task up                         # dashboard en Docker, en segundo plano
+#   task setup                      # entorno de Python en .venv, para la E1
+#   task e1-local ENTORNO=cartpole  # E1 sin W&B, con datos propios
+#   task --list                     # todas las tareas
+#
+# TIIAC_PUERTO cambia el puerto del dashboard en el equipo (8000 por defecto).
+version: "3"
+
+vars:
+  # Imagen que construye compose.yaml (image:).
+  IMAGEN: tiiac-dashboard
+  # Python del entorno local (task setup).
+  PYTHON: .venv/bin/python
+  # Perfil de configs/entornos/ para la E1 (task e1 ENTORNO=mountaincar).
+  ENTORNO: '{{.ENTORNO | default "cartpole"}}'
+  # Carpetas de los pasos sueltos: el experto y los datos propios (las mismas que
+  # run.py --datos-propios) y la del experimento.
+  EXPERTO: '{{.EXPERTO | default (print "checkpoints/expertos/" .ENTORNO "/propio")}}'
+  DATOS: '{{.DATOS | default (print "data/demostraciones/" .ENTORNO "/propio")}}'
+  RUN: '{{.RUN | default (print "checkpoints/run/" .ENTORNO "/pasos")}}'
+  # Subconjuntos y repeticiones de los pasos de BC, GAIL y evaluación (todos si faltan).
+  CANTIDADES: '{{.CANTIDADES | default ""}}'
+  REPETICIONES: '{{.REPETICIONES | default ""}}'
+  BARRIDO: '{{if .CANTIDADES}} --cantidades {{.CANTIDADES}}{{end}}{{if .REPETICIONES}} --repeticiones {{.REPETICIONES}}{{end}}'
+
+tasks:
+  # ---- E1 en local (.venv) ----
+  # Variables: ENTORNO (cartpole), GRUPO (de W&B), WANDB=0 para no registrar (o 1 para
+  # registrar en las que no lo hacen por defecto), EXPERTO, DATOS y RUN (carpetas de los
+  # pasos sueltos), CANTIDADES y REPETICIONES (p. ej. CANTIDADES="1 4").
+  setup:
+    desc: Crea .venv con Python 3.12 e instala requirements.txt
+    cmds:
+      - test -x {{.PYTHON}} || python3.12 -m venv .venv
+      - "{{.PYTHON}} -m pip install -r requirements.txt"
+
+  e1:
+    desc: "E1 entera con el experto y los datos congelados que ya estén en local"
+    vars: &wandb_por_defecto
+      WANDB: '{{.WANDB | default "1"}}'
+      OPCIONES: '{{if eq .WANDB "0"}} --sin-wandb{{end}}{{if .GRUPO}} --grupo {{.GRUPO}}{{end}}'
+    cmds:
+      - "{{.PYTHON}} run.py --entorno {{.ENTORNO}}{{.OPCIONES}}"
+
+  e1-download:
+    desc: "E1 entera bajando antes de W&B lo que falte de los congelados (wandb login)"
+    vars: *wandb_por_defecto
+    cmds:
+      - "{{.PYTHON}} run.py --entorno {{.ENTORNO}} --descargar{{.OPCIONES}}"
+
+  e1-local:
+    desc: "E1 entera sin W&B, con experto y datos propios (los genera si no existen)"
+    vars: &sin_wandb_por_defecto
+      WANDB: '{{.WANDB | default "0"}}'
+      OPCIONES: '{{if eq .WANDB "0"}} --sin-wandb{{end}}{{if .GRUPO}} --grupo {{.GRUPO}}{{end}}'
+    cmds:
+      - "{{.PYTHON}} run.py --entorno {{.ENTORNO}} --datos-propios{{.OPCIONES}}"
+
+  e1-expert:
+    desc: "Paso 1: entrena el experto en EXPERTO (por defecto, el propio)"
+    vars: *sin_wandb_por_defecto
+    cmds:
+      - "{{.PYTHON}} scripts/entrenar_experto.py --entorno {{.ENTORNO}} --salida {{.EXPERTO}}{{.OPCIONES}}"
+
+  e1-data:
+    desc: "Paso 2: graba las demostraciones de EXPERTO en DATOS"
+    vars: *sin_wandb_por_defecto
+    cmds:
+      - "{{.PYTHON}} scripts/get_data.py --entorno {{.ENTORNO}} --experto {{.EXPERTO}} --salida {{.DATOS}}{{.OPCIONES}}"
+
+  e1-bc:
+    desc: "Paso 3: entrena los BC con DATOS en RUN/bc"
+    vars: *sin_wandb_por_defecto
+    cmds:
+      - "{{.PYTHON}} scripts/entrenar_bc.py --entorno {{.ENTORNO}} --datos {{.DATOS}} --salida {{.RUN}}/bc{{.BARRIDO}}{{.OPCIONES}}"
+
+  e1-gail:
+    desc: "Paso 4: entrena los GAIL con DATOS en RUN/gail"
+    vars: *sin_wandb_por_defecto
+    cmds:
+      - "{{.PYTHON}} scripts/entrenar_gail.py --entorno {{.ENTORNO}} --datos {{.DATOS}} --salida {{.RUN}}/gail{{.BARRIDO}}{{.OPCIONES}}"
+
+  e1-eval:
+    desc: "Paso 5: evalúa EXPERTO, el aleatorio y los BC y GAIL de RUN"
+    vars: *sin_wandb_por_defecto
+    cmds:
+      - '{{.PYTHON}} scripts/evaluar.py --entorno {{.ENTORNO}} --experto {{.EXPERTO}} --bc {{.RUN}}/bc --gail {{.RUN}}/gail --salida {{.RUN}}/evaluacion-{{now | date "20060102-150405"}}.json{{.BARRIDO}}{{.OPCIONES}}'
+
+  # ---- Dashboard en Docker ----
+  build:
+    desc: Construye la imagen con el commit actual y si hay cambios sin commit (procedencia)
+    env:
+      TIIAC_COMMIT:
+        sh: git rev-parse HEAD
+      TIIAC_CAMBIOS_SIN_COMMIT:
+        sh: test -z "$(git status --porcelain)" && echo false || echo true
+    cmds:
+      - docker compose build
+
+  up:
+    desc: Construye la imagen y arranca el dashboard en segundo plano
+    cmds:
+      - task: build
+      - docker compose up -d
+      - echo "Dashboard en http://127.0.0.1:${TIIAC_PUERTO:-8000} (la precarga puede tardar; task logs)"
+
+  down:
+    desc: Para el dashboard (la biblioteca se queda en su volumen)
+    cmds:
+      - docker compose down
+
+  logs:
+    desc: Sigue los logs del dashboard (Ctrl+C para salir)
+    cmds:
+      - docker compose logs -f
+
+  shell:
+    desc: Abre una terminal en el contenedor en marcha
+    cmds:
+      - docker compose exec dashboard bash
+
+  preload:
+    desc: Vuelve a precargar la biblioteca desde W&B (necesita WANDB_API_KEY en .env)
+    cmds:
+      - docker compose run --rm --no-deps --entrypoint python dashboard scripts/preparar_biblioteca.py
+
+  smoke:
+    desc: Ejecuta el smoke dentro de la imagen
+    deps: [build]
+    cmds:
+      - docker run --rm --entrypoint python {{.IMAGEN}} run.py --smoke
+
+  test-backend:
+    desc: Ejecuta pytest dentro de la imagen, sin la biblioteca ni W&B
+    deps: [build]
+    cmds:
+      - docker run --rm --entrypoint python {{.IMAGEN}} -m pytest tests -q -p no:cacheprovider
+
+  test-frontend:
+    desc: Ejecuta Vitest en local (web/, con npm ci hecho)
+    dir: web
+    cmds:
+      - npm test
+
+  test-e2e:
+    desc: Ejecuta Playwright en local (web/, con npx playwright install chromium hecho)
+    dir: web
+    cmds:
+      - npm run e2e
+
+  test:
+    desc: Ejecuta todos los tests (backend en la imagen; frontend y e2e en local)
+    cmds:
+      - task: test-backend
+      - task: test-frontend
+      - task: test-e2e

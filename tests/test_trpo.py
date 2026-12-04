@@ -14,6 +14,7 @@ import io
 import json
 import math
 import re
+import shutil
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -1004,6 +1005,13 @@ def _script():
     return modulo
 
 
+# Dentro de la imagen de Docker no hay git ni .git (el commit llega por variables).
+requiere_git = pytest.mark.skipif(
+    shutil.which("git") is None or not (RAIZ / ".git").exists(),
+    reason="sin git o sin repositorio, como dentro de la imagen de Docker")
+
+
+@requiere_git
 def test_estado_git_da_el_commit_actual_y_los_cambios():
     import subprocess
     estado = procedencia.estado_git()
@@ -1064,6 +1072,7 @@ def test_estado_git_sin_git_usa_las_variables_de_la_imagen(commit, cambios, espe
     assert procedencia.estado_git() == esperado
 
 
+@requiere_git
 def test_estado_git_con_git_no_mira_las_variables(monkeypatch):
     monkeypatch.setenv(procedencia.VARIABLE_COMMIT, COMMIT_DE_PRUEBA)
     monkeypatch.setenv(procedencia.VARIABLE_CAMBIOS, "true")

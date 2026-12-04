@@ -243,6 +243,10 @@ flowchart TD
   dashboard arranca con la biblioteca vacía y lo avisa; la tarea de descarga del
   Taskfile permite repetirla.
 - Test: el smoke y un trabajo corto dentro del contenedor.
+- Replicar el proyecto desde un equipo externo en pocos comandos, también sin acceso a
+  W&B: `run.py --datos-propios` genera en local el experto y las demostraciones de la E1,
+  y el Taskfile añade `setup`, `e1` y `e1-local` (en local, con `.venv`). Sin clave, el
+  dashboard arranca con la biblioteca vacía y todo se crea desde la propia web.
 
 **8. `laboratorio-jugar-api`**: backend de «Jugar tú» y «Ver agente».
 - Trabajador por sesión (sección 3), que cuenta para el límite de procesos.

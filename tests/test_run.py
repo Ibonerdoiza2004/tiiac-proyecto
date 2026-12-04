@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 import subprocess
 import sys
 import time
@@ -127,3 +129,143 @@ def test_el_experimento_de_un_entorno_pendiente_nombra_su_entorno(tmp_path):
     resultado = _ejecutar("--config", base, "--entorno", "mountaincar", "--sin-wandb")
     assert resultado.returncode == 2
     assert "sigue «pendiente» en el perfil de MountainCar-v0" in resultado.stderr
+
+
+# --- --datos-propios ------------------------------------------------------------------
+
+def _mezclar(base: dict, capa: dict) -> dict:
+    """Mezcla capa sobre base, sección a sección."""
+    for clave, valor in capa.items():
+        if isinstance(valor, dict) and isinstance(base.get(clave), dict):
+            _mezclar(base[clave], valor)
+        else:
+            base[clave] = valor
+    return base
+
+
+def _configs_pequenas(tmp_path: Path) -> str:
+    """Copia configs/ con los tamaños del smoke en el perfil de CartPole; da la base.
+
+    Sin --smoke, run.py no aplica configs/smoke.yaml, así que el experimento con datos
+    propios sería el de verdad (minutos). Los tamaños van en el perfil porque mandan
+    sobre la base; experimento.procesos, que solo admite la base, va en la base.
+    """
+    configs = tmp_path / "configs"
+    shutil.copytree(RAIZ / "configs", configs)
+    smoke = yaml.safe_load((configs / "smoke.yaml").read_text(encoding="utf-8"))
+    base = yaml.safe_load((configs / "default.yaml").read_text(encoding="utf-8"))
+    base["experimento"]["procesos"] = smoke["experimento"].pop("procesos")
+    (configs / "default.yaml").write_text(yaml.safe_dump(base, allow_unicode=True),
+                                          encoding="utf-8")
+    ruta = configs / "entornos" / "cartpole.yaml"
+    perfil = yaml.safe_load(ruta.read_text(encoding="utf-8"))
+    ruta.write_text(yaml.safe_dump(_mezclar(perfil, smoke), allow_unicode=True),
+                    encoding="utf-8")
+    return str(configs / "default.yaml")
+
+
+def test_datos_propios_ejecutan_el_experimento_sin_los_congelados(tmp_path):
+    base = _configs_pequenas(tmp_path)
+    experto, datos = tmp_path / "experto", tmp_path / "datos"
+    argumentos = ("--config", base, "--datos-propios", "--sin-wandb",
+                  "--experto", str(experto), "--datos", str(datos))
+    primero = _ejecutar(*argumentos, "--salida", str(tmp_path / "run1"))
+    assert primero.returncode == 0, primero.stderr
+    assert f"datos propios: experto generado en {experto}" in primero.stdout
+    assert f"datos propios: demostraciones generado en {datos}" in primero.stdout
+    assert "no son las congeladas" in primero.stdout
+    assert primero.stdout.count("retorno_medio ") == 6
+    segundo = _ejecutar(*argumentos, "--salida", str(tmp_path / "run2"))
+    assert segundo.returncode == 0, segundo.stderr
+    assert f"datos propios: experto reutilizado en {experto}" in segundo.stdout
+    assert f"datos propios: demostraciones reutilizado en {datos}" in segundo.stdout
+    for run in ("run1", "run2"):
+        guardado = json.loads((tmp_path / run / "evaluacion.json").read_text(encoding="utf-8"))
+        assert guardado["origen_datos"] == "propios"
+    # Mismos datos y semillas: mismos retornos.
+    retornos = [[f["retornos"] for f in json.loads(
+        (tmp_path / run / "evaluacion.json").read_text(encoding="utf-8"))["resultados"]]
+        for run in ("run1", "run2")]
+    assert retornos[0] == retornos[1]
+    # --solo-evaluar con --datos-propios usa ese experto.
+    reevaluar = _ejecutar("--config", base, "--datos-propios", "--sin-wandb", "--experto",
+                          str(experto), "--solo-evaluar", "--salida", str(tmp_path / "run1"))
+    assert reevaluar.returncode == 0, reevaluar.stderr
+
+
+def test_datos_propios_no_tocan_los_datos_del_repositorio(tmp_path):
+    antes = {nombre: _archivos(RAIZ / nombre) for nombre in ("checkpoints", "data")}
+    base = _configs_pequenas(tmp_path)
+    resultado = _ejecutar("--config", base, "--datos-propios", "--sin-wandb", "--experto",
+                          str(tmp_path / "e"), "--datos", str(tmp_path / "d"), "--salida",
+                          str(tmp_path / "run"))
+    assert resultado.returncode == 0, resultado.stderr
+    assert {nombre: _archivos(RAIZ / nombre) for nombre in antes} == antes
+
+
+def test_datos_propios_y_descargar_a_la_vez_salen_con_2(tmp_path):
+    resultado = _ejecutar("--datos-propios", "--descargar", "--sin-wandb", "--experto",
+                          str(tmp_path / "e"), "--datos", str(tmp_path / "d"))
+    assert resultado.returncode == 2
+    assert "no se pueden usar juntos" in resultado.stderr
+    assert not (tmp_path / "e").exists() and not (tmp_path / "d").exists()
+
+
+def test_datos_propios_sin_su_experto_salen_con_2(tmp_path):
+    base = _configs_pequenas(tmp_path)
+    datos = tmp_path / "datos"
+    datos.mkdir()
+    (datos / "demostraciones.npz").write_bytes(b"de otro experto")
+    resultado = _ejecutar("--config", base, "--datos-propios", "--sin-wandb", "--experto",
+                          str(tmp_path / "experto"), "--datos", str(datos))
+    assert resultado.returncode == 2
+    assert "falta su experto" in resultado.stderr
+
+
+@pytest.mark.parametrize("propios,esperado", [
+    (True, Path("checkpoints/expertos/cartpole/propio")),
+    (False, Path("checkpoints/expertos/cartpole/congelado")),
+])
+def test_solo_evaluar_usa_el_experto_propio_o_el_congelado(propios, esperado, tmp_path,
+                                                           monkeypatch):
+    """Sin --experto, --solo-evaluar toma el experto propio si se piden datos propios."""
+    import run
+
+    llamadas = []
+    monkeypatch.setattr(run, "evaluar_carpeta", lambda cfg, carpeta, experto, grupo:
+                        llamadas.append(experto) or {"resultados": [], "fallos": []})
+    monkeypatch.setattr(sys, "argv", ["run.py", "--solo-evaluar", "--sin-wandb", "--salida",
+                                       str(tmp_path), *(["--datos-propios"] if propios else [])])
+    assert run.main() == 0
+    assert llamadas == [esperado]
+
+
+def test_datos_propios_se_generan_con_los_hilos_por_defecto_y_el_resto_con_uno(tmp_path,
+                                                                                monkeypatch):
+    """El experto propio se entrena como los congelados; BC, GAIL y evaluación, con uno."""
+    import torch
+
+    import run
+
+    hilos = {}
+
+    def preparar(cfg, datos, experto, grupo):
+        hilos["datos"] = torch.get_num_threads()
+        return {"experto_nuevo": False, "datos_nuevos": False, "huella_partidas": "0" * 64,
+                "coincide_con_congelado": None}
+
+    def experimento(cfg, datos, experto, salida, grupo, origen):
+        hilos["experimento"] = torch.get_num_threads()
+        return {"resultados": [], "fallos": []}
+
+    monkeypatch.setattr(run, "preparar_datos_propios", preparar)
+    monkeypatch.setattr(run, "ejecutar_experimento", experimento)
+    monkeypatch.setattr(sys, "argv", ["run.py", "--datos-propios", "--sin-wandb", "--salida",
+                                       str(tmp_path / "run")])
+    antes = torch.get_num_threads()
+    torch.set_num_threads(3)
+    try:
+        assert run.main() == 0
+    finally:
+        torch.set_num_threads(antes)
+    assert hilos == {"datos": 3, "experimento": 1}

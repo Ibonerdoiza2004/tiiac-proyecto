@@ -11,6 +11,32 @@ HalfCheetah tienen también su perfil (ver [Datos](#datos)).
 - Autores: Asier Corral e Ibon Erdoiza.
 - Probado en Linux con Python 3.12.
 
+## Inicio rápido
+
+Hace falta git, Python 3.12 con `venv`, Docker con compose (solo para el dashboard) y
+[go-task](https://taskfile.dev/installation/) 3.45.5, que reúne los comandos en
+`Taskfile.yml` (`task --list` los enseña todos). No hace falta acceso a W&B:
+
+```bash
+git clone https://github.com/Ibonerdoiza2004/tiiac-proyecto.git
+cd tiiac-proyecto
+task setup       # .venv con requirements.txt
+task e1-local    # experimento de la E1 en CartPole, con datos propios y sin W&B
+task up          # dashboard en http://127.0.0.1:8000, en Docker
+```
+
+`task e1-local` entrena en local un experto y graba sus demostraciones (la primera vez;
+después los reutiliza), entrena los 20 BC y 20 GAIL y evalúa los 42 agentes, como el
+experimento de la entrega pero con datos propios en lugar de los congelados (ver
+[Sin acceso a W&B](#sin-acceso-a-wb)). Otro entorno: `task e1-local ENTORNO=acrobot`.
+Cada paso del flujo tiene también su tarea (ver [Tareas de la E1](#tareas-de-la-e1)).
+El dashboard arranca con la biblioteca vacía: desde la propia web se entrenan expertos,
+se graban demostraciones y se entrenan BC y GAIL.
+
+Con acceso al proyecto de W&B, el experimento usa los datos congelados de la entrega
+(`wandb login` y `task e1-download GRUPO=<nombre>`), y el dashboard los precarga si hay un `.env`
+con la clave (ver [Con Docker](#con-docker)).
+
 ## Resultados
 
 ### Introducción
@@ -183,6 +209,35 @@ código original, así que tardan más: 37 y 50 min MountainCar y Acrobot, y una
 Conviene lanzarlos de uno en uno: cada experimento ya reparte sus
 entrenamientos en `experimento.procesos` procesos.
 
+### Sin acceso a W&B
+
+Los datos congelados solo están en W&B. Sin acceso al proyecto, el mismo experimento se
+ejecuta con datos propios, generados en local:
+
+```bash
+python run.py --entorno cartpole --datos-propios --sin-wandb
+```
+
+- La primera vez entrena el experto y graba sus demostraciones con las mismas funciones,
+  configuración y semillas que generaron los congelados. Van a
+  `checkpoints/expertos/<entorno>/propio/` y `data/demostraciones/<entorno>/propio/`, o a
+  las carpetas de `--experto` y `--datos`. Las siguientes veces los reutiliza; para
+  regenerarlos, se borra su carpeta.
+- El experto y las demostraciones se generan con los hilos de PyTorch por defecto, como
+  los scripts que generaron los congelados; BC, GAIL y la evaluación, con un hilo, como
+  siempre. En una máquina como la de los congelados salen las mismas partidas (comprobado
+  en el portátil de la entrega, con 8 hilos).
+- Antes de entrenar comprueba que los splits son de ese NPZ y que las demostraciones se
+  grabaron con ese experto. No las compara con las huellas congeladas: un experto
+  entrenado en otra máquina, o con otro número de hilos, tiene pesos algo distintos por
+  redondeo (unos 1e-6). Avisa de si las partidas coinciden con las congeladas.
+- `evaluacion.json` guarda `origen_datos: propios` (`congelados` en el experimento con
+  los congelados y `smoke` en el smoke), así que los resultados no se confunden con los
+  de la entrega.
+- Con datos propios, el experto se entrena antes del experimento: en CartPole, unos
+  15 s; en los demás, lo que tardaron sus congelados (ver [Tiempos medidos](#tiempos-medidos)):
+  de 7 a 8 min MountainCar y Acrobot, casi 1 h HalfCheetah y unas 6,5 h Reacher.
+
 ## Argumentos de `run.py`
 
 | Argumento | Para qué sirve | Por defecto |
@@ -191,14 +246,15 @@ entrenamientos en `experimento.procesos` procesos.
 | `--config <yaml>` | Configuración base sobre la que se aplica el perfil. | `configs/default.yaml` |
 | `--smoke` | Ejecuta el flujo completo en miniatura (ver [El smoke](#el-smoke)). | — |
 | `--descargar` | Baja de W&B el experto y las demostraciones congelados que falten. Solo descarga en carpetas ausentes o vacías y nunca sobrescribe. | — |
-| `--datos <carpeta>` | Usa otra carpeta de demostraciones en lugar de `datos.demostraciones`. Se comprueba que su huella sea la de las congeladas. | la del perfil |
-| `--experto <carpeta>` | Usa otra carpeta del experto en lugar de `datos.experto`, con la misma comprobación. | la del perfil |
+| `--datos-propios` | Genera (o reutiliza) en local el experto y las demostraciones en lugar de usar los congelados (ver [Sin acceso a W&B](#sin-acceso-a-wb)). No se puede combinar con `--descargar`. | — |
+| `--datos <carpeta>` | Usa otra carpeta de demostraciones en lugar de `datos.demostraciones`. Se comprueba que su huella sea la de las congeladas. Con `--datos-propios`, la carpeta donde se graban o se reutilizan. | la del perfil (`…/propio` con `--datos-propios`) |
+| `--experto <carpeta>` | Usa otra carpeta del experto en lugar de `datos.experto`, con la misma comprobación. Con `--datos-propios`, la carpeta donde se entrena o se reutiliza. | la del perfil (`…/propio` con `--datos-propios`) |
 | `--salida <carpeta>` | Carpeta nueva del experimento. Con `--solo-evaluar`, la carpeta de la ejecución que se vuelve a evaluar. | `checkpoints/run/<entorno>/<fecha>` |
 | `--solo-evaluar` | No entrena: vuelve a evaluar los BC y GAIL de `--salida` y guarda un `evaluacion-<fecha>.json` nuevo. Necesita `--salida`. | — |
 | `--sin-wandb` | No registra nada en W&B. `--descargar` sigue necesitando la sesión. | — |
 | `--grupo <nombre>` | Grupo de W&B que reúne los runs de la ejecución. | uno aleatorio |
 
-`--smoke` ignora `--datos`, `--experto`, `--descargar` y `--salida`, porque
+`--smoke` ignora `--datos`, `--experto`, `--descargar`, `--datos-propios` y `--salida`, porque
 crea todo en una carpeta temporal.
 
 **`--grupo`** acepta cualquier texto. En W&B un grupo no se crea de antemano:
@@ -300,6 +356,38 @@ Los barridos (`entrenar_bc.py`, `entrenar_gail.py` y `evaluar.py`) aceptan
 `--cantidades` y `--repeticiones` para repartirlos entre sesiones. Todos
 aceptan `--sin-wandb` y `--salida`.
 
+## Tareas de la E1
+
+`Taskfile.yml` reúne los comandos de la E1 (con [go-task](https://taskfile.dev/installation/)
+3.45.5). Usan el Python de `.venv`, que crea `task setup`:
+
+| Tarea | Qué ejecuta | W&B por defecto |
+|---|---|---|
+| `task setup` | Crea `.venv` e instala `requirements.txt` | — |
+| `task e1` | El experimento entero con el experto y los datos congelados que ya estén en local | sí |
+| `task e1-download` | Igual, pero antes baja de W&B lo que falte (`--descargar`; necesita `wandb login`) | sí |
+| `task e1-local` | El experimento entero con datos propios: los genera si no existen y si no, los reutiliza (`--datos-propios`) | no |
+| `task e1-expert` | Paso 1: entrena el experto en `EXPERTO` | no |
+| `task e1-data` | Paso 2: graba las demostraciones de `EXPERTO` en `DATOS` | no |
+| `task e1-bc` | Paso 3: entrena los BC con `DATOS` en `RUN/bc` | no |
+| `task e1-gail` | Paso 4: entrena los GAIL con `DATOS` en `RUN/gail` | no |
+| `task e1-eval` | Paso 5: evalúa `EXPERTO`, el aleatorio y los BC y GAIL de `RUN` en `RUN/evaluacion-<fecha>.json` | no |
+
+Se ajustan con variables, por ejemplo `task e1-bc ENTORNO=acrobot CANTIDADES="1 4"`:
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `ENTORNO` | Perfil de `configs/entornos/` | `cartpole` |
+| `WANDB` | `0` no registra en W&B y `1` sí | según la tarea (tabla de arriba) |
+| `GRUPO` | Grupo de W&B que reúne los runs | uno aleatorio |
+| `EXPERTO`, `DATOS` | Carpetas del experto y de las demostraciones en los pasos sueltos | las propias: `checkpoints/expertos/<entorno>/propio` y `data/demostraciones/<entorno>/propio` |
+| `RUN` | Carpeta del experimento en los pasos sueltos | `checkpoints/run/<entorno>/pasos` |
+| `CANTIDADES`, `REPETICIONES` | Subconjuntos y repeticiones de los pasos 3 a 5 | todos |
+
+Los pasos sueltos no sobrescriben nada: para repetir uno, se borra su carpeta o se elige
+otra (`RUN=checkpoints/run/cartpole/otra`). Con los datos congelados, por ejemplo:
+`task e1-bc DATOS=data/demostraciones/cartpole/congelado`.
+
 ## Añadir otro entorno
 
 1. Añadir su nombre a `TipoEntorno` en `src/utils/configuracion.py`; de ahí salen
@@ -393,6 +481,76 @@ dos la de RL Zoo sin normalizar la recompensa, con su red (256 × 256 ReLU en Re
 64 × 64 tanh en HalfCheetah); sus valores están en `experto.trpo` de cada perfil.
 
 ## Dashboard (en desarrollo)
+
+### Con Docker
+
+Es la forma de arrancarlo sin instalar Python ni Node. Hace falta Docker con compose
+(probado con Docker 29.5.1 y Compose 5.1.3, en WSL2) y [go-task](https://taskfile.dev)
+3.45.5. Desde la raíz:
+
+```bash
+task up
+```
+
+Construye la imagen y arranca el dashboard en segundo plano en `http://127.0.0.1:8000`,
+solo accesible desde el propio equipo. Si ese puerto ya está ocupado (por ejemplo, por
+`python -m src.app`), usa otro con `TIIAC_PUERTO=8010 task up`. La primera construcción
+tarda unos 8 minutos; las siguientes reutilizan casi todo.
+
+Para que la biblioteca se llene sola desde W&B, crea un archivo `.env` en la raíz con la
+clave de una cuenta con acceso al proyecto. No se versiona ni entra en la imagen:
+
+```text
+WANDB_API_KEY=...
+```
+
+Al arrancar, el contenedor descarga los expertos y las demostraciones congelados y los BC y
+GAIL de las entregas de la E1, comprobando sus huellas (`scripts/preparar_biblioteca.py`).
+La primera vez tardó 4 min 36 s; las siguientes solo comprueban, unos 25 s. Sin `.env`, o
+si la descarga falla, lo avisa en los logs y arranca con lo que haya. La biblioteca vive en
+el volumen `tiiac_biblioteca`: sobrevive a `task down` y a reconstruir la imagen
+(`docker volume rm tiiac_biblioteca` la borra). Con la clave, los entrenamientos pueden
+registrarse en W&B.
+
+| Tarea | Para qué |
+|---|---|
+| `task build` | Construir la imagen con el commit actual (procedencia, abajo) |
+| `task up` | Construir y arrancar en segundo plano |
+| `task down` | Parar (los trabajos en marcha quedan como cortados y se pueden reanudar) |
+| `task logs` | Ver los logs |
+| `task shell` | Abrir una terminal en el contenedor en marcha |
+| `task preload` | Repetir la precarga de la biblioteca |
+| `task smoke` | El smoke, dentro de la imagen |
+| `task test-backend` | pytest dentro de la imagen, sin la biblioteca ni W&B |
+| `task test-frontend`, `task test-e2e` | Vitest y Playwright en local, desde `web/` (abajo) |
+| `task test` | Los tres |
+
+Qué hay en la imagen (`Dockerfile`, `compose.yaml` y `.dockerignore`):
+- **Construcción en dos etapas.** El frontend se compila con Node 26.13.0 y lo sirve la
+  API, con Python 3.12.16.
+- **PyTorch para CPU.** Es la versión de `requirements.txt` (`2.14.0+cpu`), porque el
+  modelo no usa la GPU y el paquete de PyPI trae CUDA. Puede redondear distinto que el de
+  PyPI, como ya pasa entre máquinas.
+- **Sin pantalla.** MuJoCo dibuja con EGL y pygame con el controlador vacío de SDL.
+- **Un hilo por proceso** (`OMP_NUM_THREADS` y demás a 1).
+- **Usuario sin privilegios.**
+- **Hora de Madrid** para los nombres por defecto de los modelos; otra zona con `TZ`.
+- **Procedencia.** La imagen no lleva `.git`, así que `task build` le pasa el commit y si
+  había cambios sin commit (`TIIAC_COMMIT` y `TIIAC_CAMBIOS_SIN_COMMIT`), y los modelos
+  entrenados en el contenedor los guardan como en local. Con `docker compose build` a
+  secas se guardan como desconocidos.
+- **Fuera de la imagen:** datos, pesos, la biblioteca, `wandb/`, `.env` y los entornos
+  virtuales.
+
+Comprobado en el contenedor el 2026-12-04 (WSL2, i7-11800H):
+- se dibujan los cinco entornos, MuJoCo incluido;
+- el smoke tarda 4 s;
+- un experto de Reacher por la API, con la vista, pausa y reanuda;
+- `task down` tarda 1 s, también con un entrenamiento en marcha, que se reanuda al volver
+  a arrancar;
+- la biblioteca sigue ahí tras reiniciar.
+
+### Sin Docker
 
 El frontend del aplicativo de la E2 está en `web/`: React con JavaScript y Vite, con
 Vitest y Testing Library para los componentes y Playwright para las pruebas de punta a
@@ -658,6 +816,8 @@ src/training/           TRPO y experto, BC, GAIL, barridos, evaluación y flujo 
 src/utils/              configuración, semillas, seguimiento W&B, archivos y validación
 src/app/                API FastAPI del aplicativo (E2): python -m src.app
 biblioteca/             modelos y demostraciones del dashboard (no se versiona)
+Dockerfile, compose.yaml imagen y arranque del dashboard en Docker (.dockerignore)
+Taskfile.yml            tareas de Docker y tests (go-task)
 web/                    frontend del aplicativo (React con Vite) y sus tests
 scripts/                cada etapa por separado
 tests/                  tests (pytest)

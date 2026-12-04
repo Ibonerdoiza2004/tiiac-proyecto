@@ -4,6 +4,7 @@ Punto de entrada único del proyecto: el experimento completo de un entorno.
 
     python run.py --smoke                    # flujo real en miniatura, < 5 min en CPU
     python run.py --entorno cartpole         # experimento sobre los datos congelados
+    python run.py --entorno cartpole --datos-propios --sin-wandb   # sin acceso a W&B
     python run.py --solo-evaluar --salida <carpeta de una ejecución anterior>
 
 Orquesta, no implementa: las etapas viven en src/training/flujo.py.
@@ -29,6 +30,8 @@ from src.training.flujo import (  # noqa: E402
     generar_y_registrar_datos,
     imprimir_resultados,
     obtener_datos_congelados,
+    preparar_datos_propios,
+    rutas_datos_propios,
 )
 from src.utils.archivos import marca_de_tiempo  # noqa: E402
 from src.utils.configuracion import (  # noqa: E402
@@ -51,37 +54,83 @@ def _argumentos() -> argparse.Namespace:
     ap.add_argument("--experto", type=Path, default=None, help="sustituye datos.experto")
     ap.add_argument("--descargar", action="store_true",
                     help="baja de W&B los datos y el experto congelados que falten")
+    ap.add_argument("--datos-propios", action="store_true",
+                    help="genera (o reutiliza) en local el experto y las demostraciones, "
+                         "en vez de los congelados")
     return ap.parse_args()
+
+
+def _datos_propios(args: argparse.Namespace, cfg: dict, grupo: str) -> tuple[Path, Path]:
+    """Prepara el experto y las demostraciones propias y cuenta qué se hizo.
+
+    Returns:
+        ``(datos, experto)``: las carpetas de --datos y --experto, o las de
+        rutas_datos_propios.
+    """
+    experto_propio, datos_propios = rutas_datos_propios(args.entorno)
+    datos, experto = args.datos or datos_propios, args.experto or experto_propio
+    info = preparar_datos_propios(cfg, datos, experto, grupo)
+    for nombre, carpeta, nuevo in (("experto", experto, info["experto_nuevo"]),
+                                   ("demostraciones", datos, info["datos_nuevos"])):
+        print(f"datos propios: {nombre} {'generado' if nuevo else 'reutilizado'} en {carpeta}")
+    if info["coincide_con_congelado"] is not None:
+        print("datos propios: las partidas "
+              + ("coinciden con las congeladas" if info["coincide_con_congelado"] else
+                 "no son las congeladas (es normal en otra máquina o con otro número de "
+                 "hilos: el experto redondea algo distinto)"))
+    return datos, experto
+
+
+def _un_hilo() -> None:
+    """Deja PyTorch con un hilo, como cada proceso del barrido.
+
+    Con varios cambia el redondeo y los modelos saldrían distintos en serie y en
+    paralelo. El experto y las demostraciones propias se generan antes, con los hilos
+    por defecto, como scripts/entrenar_experto.py y get_data.py, que generaron los
+    congelados: así, en una máquina como la suya, salen las mismas partidas.
+    """
+    torch.set_num_threads(1)
 
 
 def _ejecutar(args: argparse.Namespace, cfg: dict, grupo: str) -> dict:
     """Ejecuta el modo pedido (solo evaluar, smoke o experimento) y devuelve su resultado.
 
     Raises:
-        ValueError: Si --solo-evaluar no trae --salida, o si la configuración, los
-            datos o la salida no son válidos.
+        ValueError: Si --solo-evaluar no trae --salida, si se piden --datos-propios y
+            --descargar a la vez, o si la configuración, los datos o la salida no son
+            válidos.
         OSError, RuntimeError: Si falla la lectura, la escritura o la descarga.
     """
+    if args.datos_propios and args.descargar:
+        raise ValueError("--datos-propios y --descargar no se pueden usar juntos")
     if args.solo_evaluar:
         if args.salida is None:
             raise ValueError("--solo-evaluar necesita --salida")
-        experto = args.experto or Path(dato_congelado(cfg, "experto"))
+        experto = args.experto or (rutas_datos_propios(args.entorno)[0] if args.datos_propios
+                                   else Path(dato_congelado(cfg, "experto")))
+        _un_hilo()
         return evaluar_carpeta(cfg, args.salida, experto, grupo)
     if args.smoke:
+        _un_hilo()
         with tempfile.TemporaryDirectory() as temporal:
             carpeta = Path(temporal)
             experto = carpeta / "experto"
             datos = carpeta / "datos"
             entrenar_y_guardar_experto(cfg, experto, grupo)
             generar_y_registrar_datos(cfg, experto, datos, grupo)
-            return ejecutar_experimento(cfg, datos, experto, carpeta / "run", grupo)
+            return ejecutar_experimento(cfg, datos, experto, carpeta / "run", grupo, "smoke")
+    salida = args.salida or Path("checkpoints") / "run" / args.entorno / marca_de_tiempo()
+    if args.datos_propios:
+        datos, experto = _datos_propios(args, cfg, grupo)
+        _un_hilo()
+        return ejecutar_experimento(cfg, datos, experto, salida, grupo, "propios")
+    _un_hilo()
     datos = args.datos or Path(dato_congelado(cfg, "demostraciones"))
     experto = args.experto or Path(dato_congelado(cfg, "experto"))
     if args.descargar:
         obtener_datos_congelados(cfg, datos, experto)
     comprobar_datos_congelados(cfg, datos, experto)
-    salida = args.salida or Path("checkpoints") / "run" / args.entorno / marca_de_tiempo()
-    return ejecutar_experimento(cfg, datos, experto, salida, grupo)
+    return ejecutar_experimento(cfg, datos, experto, salida, grupo, "congelados")
 
 
 def main() -> int:
@@ -104,9 +153,6 @@ def main() -> int:
         return 2
     grupo = args.grupo or crear_grupo()
     print(f"grupo W&B: {grupo}")
-    # Un hilo, como cada proceso del barrido: con varios cambia el redondeo y los
-    # modelos saldrían distintos en serie y en paralelo.
-    torch.set_num_threads(1)
 
     try:
         resultado = _ejecutar(args, cfg, grupo)
