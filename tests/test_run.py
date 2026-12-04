@@ -222,6 +222,53 @@ def test_datos_propios_sin_su_experto_salen_con_2(tmp_path):
     assert "falta su experto" in resultado.stderr
 
 
+def _salida_con(metodo: str):
+    """Prepara una salida que ya tiene resultados de ese método."""
+    def preparar(tmp_path: Path) -> Path:
+        salida = tmp_path / "run"
+        (salida / metodo).mkdir(parents=True)
+        (salida / metodo / "algo.txt").write_text("de otra ejecución", encoding="utf-8")
+        return salida
+    return preparar
+
+
+def _salida_con_evaluacion(tmp_path: Path) -> Path:
+    """Una salida que ya tiene evaluacion.json."""
+    salida = tmp_path / "run"
+    salida.mkdir()
+    (salida / "evaluacion.json").write_text("{}", encoding="utf-8")
+    return salida
+
+
+def _evaluacion_no_valida(tmp_path: Path) -> Path:
+    """Una salida libre, con evaluacion.episodios 0 en el perfil copiado."""
+    ruta = tmp_path / "configs" / "entornos" / "cartpole.yaml"
+    perfil = yaml.safe_load(ruta.read_text(encoding="utf-8"))
+    perfil.setdefault("evaluacion", {})["episodios"] = 0
+    ruta.write_text(yaml.safe_dump(perfil, allow_unicode=True), encoding="utf-8")
+    return tmp_path / "run"
+
+
+@pytest.mark.parametrize("preparar,mensaje", [
+    (_salida_con("bc"), "bc ya existe con contenido"),
+    (_salida_con("gail"), "gail ya existe con contenido"),
+    (_salida_con_evaluacion, "evaluacion.json ya existe"),
+    (_evaluacion_no_valida, "episodios"),
+])
+def test_datos_propios_comprueban_salida_y_config_antes_de_generar(preparar, mensaje,
+                                                                   tmp_path):
+    # Regresión: entrenaba el experto (horas en MuJoCo) y fallaba después, al barrer o
+    # al evaluar.
+    base = _configs_pequenas(tmp_path)
+    salida = preparar(tmp_path)
+    experto, datos = tmp_path / "experto", tmp_path / "datos"
+    resultado = _ejecutar("--config", base, "--datos-propios", "--sin-wandb", "--experto",
+                          str(experto), "--datos", str(datos), "--salida", str(salida))
+    assert resultado.returncode == 2, resultado.stderr
+    assert mensaje in resultado.stderr
+    assert not experto.exists() and not datos.exists()
+
+
 @pytest.mark.parametrize("propios,esperado", [
     (True, Path("checkpoints/expertos/cartpole/propio")),
     (False, Path("checkpoints/expertos/cartpole/congelado")),

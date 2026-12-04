@@ -40,6 +40,8 @@ ORIGENES_DATOS = ("congelados", "propios", "smoke")
 # Carpeta de los datos propios dentro de checkpoints/expertos/<entorno>/ y
 # data/demostraciones/<entorno>/, junto a la de los congelados.
 CARPETA_PROPIOS = "propio"
+# Resultados de la evaluación dentro de la carpeta del experimento.
+ARCHIVO_EVALUACION = "evaluacion.json"
 
 
 def entrenar_y_guardar_experto(cfg: dict, salida: Path, grupo: str) -> dict[str, Any]:
@@ -541,6 +543,30 @@ def imprimir_resultados(resultados: Sequence[dict[str, Any]]) -> None:
               f"(longitud {resultado['longitud_media']:.1f})")
 
 
+def comprobar_experimento(cfg: dict, carpeta: Path) -> None:
+    """Comprueba, antes de entrenar nada, la configuración y la salida del experimento.
+
+    Es lo primero que hace ejecutar_experimento; run.py --datos-propios lo llama
+    además antes de generar el experto y las demostraciones, que pueden tardar horas.
+
+    Args:
+        cfg: Configuración resuelta del entorno.
+        carpeta: Carpeta de salida del experimento.
+
+    Raises:
+        ValueError: Si la configuración de BC, GAIL o la evaluación no es válida.
+        FileExistsError: Si bc/ o gail/ ya tienen contenido o evaluacion.json existe.
+    """
+    METODO_BC.comprobar_config(cfg)
+    METODO_GAIL.comprobar_config(cfg)
+    config_evaluacion(cfg)
+    carpeta = Path(carpeta)
+    for metodo in ("bc", "gail"):
+        comprobar_directorio_libre(carpeta / metodo)
+    if (carpeta / ARCHIVO_EVALUACION).exists():
+        raise FileExistsError(f"{carpeta / ARCHIVO_EVALUACION} ya existe; no se sobrescribe")
+
+
 def ejecutar_experimento(cfg: dict, datos: Path, experto: Path, carpeta: Path,
                          grupo: str, origen_datos: str | None = None) -> dict[str, Any]:
     """Ejecuta los barridos BC y GAIL y evalúa todos los agentes.
@@ -562,16 +588,14 @@ def ejecutar_experimento(cfg: dict, datos: Path, experto: Path, carpeta: Path,
         OSError: Si faltan datos o modelos.
         ValueError: Si la configuración (también evaluacion) o los splits no son válidos.
     """
-    METODO_BC.comprobar_config(cfg)
-    METODO_GAIL.comprobar_config(cfg)
-    config_evaluacion(cfg)
+    comprobar_experimento(cfg, carpeta)
     carpeta = Path(carpeta)
     fallos = [("bc", *t) for t in barrer(METODO_BC, cfg, datos, carpeta / "bc", grupo)]
     fallos += [("gail", *t) for t in barrer(METODO_GAIL, cfg, datos, carpeta / "gail", grupo)]
     if fallos:
         return {"resultados": [], "fallos": fallos}
     agentes, huella = cargar_agentes(cfg, experto, carpeta / "bc", carpeta / "gail")
-    resultados = evaluar_y_guardar(cfg, agentes, huella, carpeta / "evaluacion.json", grupo,
+    resultados = evaluar_y_guardar(cfg, agentes, huella, carpeta / ARCHIVO_EVALUACION, grupo,
                                    origen_datos)
     return {"resultados": resultados, "fallos": []}
 

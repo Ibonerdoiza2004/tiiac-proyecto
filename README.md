@@ -231,6 +231,8 @@ python run.py --entorno cartpole --datos-propios --sin-wandb
   grabaron con ese experto. No las compara con las huellas congeladas: un experto
   entrenado en otra máquina, o con otro número de hilos, tiene pesos algo distintos por
   redondeo (unos 1e-6). Avisa de si las partidas coinciden con las congeladas.
+- Antes de generar nada comprueba también la configuración de BC, GAIL y la evaluación y
+  que la salida esté libre, para no esperar al experto y fallar después.
 - `evaluacion.json` guarda `origen_datos: propios` (`congelados` en el experimento con
   los congelados y `smoke` en el smoke), así que los resultados no se confunden con los
   de la entrega.
@@ -817,7 +819,7 @@ src/utils/              configuración, semillas, seguimiento W&B, archivos y va
 src/app/                API FastAPI del aplicativo (E2): python -m src.app
 biblioteca/             modelos y demostraciones del dashboard (no se versiona)
 Dockerfile, compose.yaml imagen y arranque del dashboard en Docker (.dockerignore)
-Taskfile.yml            tareas de Docker y tests (go-task)
+Taskfile.yml            tareas de la E1, de Docker y de tests (go-task)
 web/                    frontend del aplicativo (React con Vite) y sus tests
 scripts/                cada etapa por separado
 tests/                  tests (pytest)

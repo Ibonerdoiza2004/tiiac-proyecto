@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from src.training.flujo import (  # noqa: E402
     comprobar_datos_congelados,
+    comprobar_experimento,
     ejecutar_experimento,
     entrenar_y_guardar_experto,
     evaluar_carpeta,
@@ -121,6 +122,8 @@ def _ejecutar(args: argparse.Namespace, cfg: dict, grupo: str) -> dict:
             return ejecutar_experimento(cfg, datos, experto, carpeta / "run", grupo, "smoke")
     salida = args.salida or Path("checkpoints") / "run" / args.entorno / marca_de_tiempo()
     if args.datos_propios:
+        # Antes de generar el experto y los datos, que pueden tardar horas.
+        comprobar_experimento(cfg, salida)
         datos, experto = _datos_propios(args, cfg, grupo)
         _un_hilo()
         return ejecutar_experimento(cfg, datos, experto, salida, grupo, "propios")
