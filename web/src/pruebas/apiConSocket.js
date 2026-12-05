@@ -58,8 +58,9 @@ export function apiConSocket() {
   const sockets = [];
   const SocketFalso = claseSocketFalso(sockets);
   const http = {
-    obtener: vi.fn(async () => ({ entorno: 'cartpole', fps: 50, jugar_a_mano: true, partidas_experto: 15,
-      partidas_maximas: 1000, semilla: 0 })),
+    obtener: vi.fn(async (ruta) => (ruta === '/biblioteca/modelos' ? []
+      : { entorno: 'cartpole', fps: 50, jugar_a_mano: true, partidas_experto: 15, partidas_maximas: 1000,
+        semilla: 0 })),
     enviar: vi.fn(async (ruta, datos) => (ruta === '/sesiones'
       ? trabajoDePrueba('s1', 'sesion', { modo: 'manual', partidas: null, experto: null, semilla: 0, vista: true,
         fps: 50, ...datos })
@@ -83,7 +84,7 @@ export function apiEntrenamientoConSocket() {
     { clave: 'gail', campos: [{ clave: 'iteraciones', tipo: 'entero', min: 1, valor: 20 }] }] };
   const http = {
     obtener: vi.fn(async (ruta) => {
-      if (ruta === '/entrenamientos/cortados') {
+      if (ruta === '/entrenamientos/cortados' || ruta === '/trabajos') {
         return [];
       }
       if (ruta.endsWith('/partidas')) {

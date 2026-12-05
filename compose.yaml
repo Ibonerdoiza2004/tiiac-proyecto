@@ -1,0 +1,41 @@
+# Dashboard en Docker: http://127.0.0.1:8000 (u otro puerto con TIIAC_PUERTO=8010).
+#
+#   TIIAC_COMMIT=$(git rev-parse HEAD) \
+#   TIIAC_CAMBIOS_SIN_COMMIT=$(test -z "$(git status --porcelain)" && echo false || echo true) \
+#   docker compose build
+#   docker compose up
+#
+# La clave de W&B va en un archivo .env de la raíz (no se versiona ni entra en la imagen):
+#   WANDB_API_KEY=...
+# Sin él, el dashboard arranca sin precargar la biblioteca y sin W&B.
+name: tiiac
+
+services:
+  dashboard:
+    build:
+      context: .
+      args:
+        # Procedencia de lo que se entrene en el contenedor (estado_git).
+        TIIAC_COMMIT: ${TIIAC_COMMIT:-}
+        TIIAC_CAMBIOS_SIN_COMMIT: ${TIIAC_CAMBIOS_SIN_COMMIT:-}
+    image: tiiac-dashboard
+    # Solo desde este equipo. El 8000 del contenedor es aplicativo.puerto de
+    # configs/default.yaml; TIIAC_PUERTO cambia el del equipo si ese ya está ocupado
+    # (por ejemplo, por python -m src.app en local).
+    ports:
+      - "127.0.0.1:${TIIAC_PUERTO:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    # Hora local para los nombres por defecto de los modelos (las fechas que se guardan
+    # van en UTC). Otra zona: exportar TZ antes de docker compose up.
+    environment:
+      TZ: ${TZ:-Europe/Madrid}
+    volumes:
+      - biblioteca:/app/biblioteca
+    # Un proceso init reenvía las señales a la API (docker stop la apaga ordenadamente,
+    # cerrando los trabajos) y recoge los procesos hijos.
+    init: true
+
+volumes:
+  biblioteca:

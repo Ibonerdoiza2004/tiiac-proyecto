@@ -200,6 +200,28 @@ def test_main_sirve_en_la_direccion_de_la_config(
     assert TestClient(app).get("/api/estado").status_code == 200
 
 
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "localhost"])
+def test_main_host_cambia_solo_la_direccion(
+        host: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    llamadas = []
+    monkeypatch.setattr(arranque.uvicorn, "run",
+                        lambda app, host, port: llamadas.append((host, port)))
+    base = _configs(tmp_path, host="127.0.0.1", puerto=8123, web=str(tmp_path / "vacia"))
+    assert arranque.main(["--config", str(base), "--host", host]) == 0
+    assert llamadas == [(host, 8123)]
+
+
+@pytest.mark.parametrize("host", ["", "   "])
+def test_main_sale_con_2_si_host_esta_vacio(
+        host: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(arranque.uvicorn, "run",
+                        lambda *a, **k: pytest.fail("no debería arrancar"))
+    base = _configs(tmp_path, web=str(tmp_path / "vacia"))
+    assert arranque.main(["--config", str(base), "--host", host]) == 2
+    assert "--host" in capsys.readouterr().err
+
+
 def test_main_sale_con_2_si_la_config_no_es_valida(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str]) -> None:

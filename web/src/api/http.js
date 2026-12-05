@@ -131,6 +131,8 @@ async function leerCuerpo(respuesta, senal) {
  * @property {Record<string, string | number | boolean | null | undefined>} [parametros]
  *   Parámetros de consulta.
  * @property {AbortSignal} [senal] Señal para cancelar la petición.
+ * @property {boolean} [alSalir] La petición sigue aunque se cierre la página (keepalive de
+ *   fetch), para avisar al servidor al salir.
  */
 
 /**
@@ -153,11 +155,11 @@ async function leerCuerpo(respuesta, senal) {
  * @returns {ClienteHttp} Cliente con un método por verbo HTTP.
  */
 export function crearClienteHttp({ base = BASE_API, fetch: hacerFetch } = {}) {
-  const pedir = async (metodo, ruta, cuerpo, { parametros, senal } = {}) => {
+  const pedir = async (metodo, ruta, cuerpo, { parametros, senal, alSalir } = {}) => {
     const url = construirUrl(base, ruta, parametros);
     const funcion = hacerFetch ?? globalThis.fetch;
     const cabeceras = { Accept: 'application/json' };
-    const init = { method: metodo, headers: cabeceras, signal: senal };
+    const init = { method: metodo, headers: cabeceras, signal: senal, ...(alSalir ? { keepalive: true } : {}) };
     if (cuerpo !== undefined) {
       cabeceras['Content-Type'] = 'application/json';
       init.body = JSON.stringify(cuerpo);

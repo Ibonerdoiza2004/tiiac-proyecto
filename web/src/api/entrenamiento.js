@@ -10,6 +10,8 @@
  * - POST /api/entrenamientos {entorno, metodo, nombre?, ajustes, datos, cantidad?, semilla?,
  *   vista, wandb, grupo?} → TrabajoApi (en_cola si no hay hueco). ajustes solo lleva lo
  *   que cambia el usuario, anidado como en configs/.
+ * - GET  /api/trabajos?tipo=entrenamiento   los entrenamientos (para volver a seguir los que
+ *   siguen en marcha en el servidor, tras perder la conexión o recargar la página).
  * - GET  /api/entrenamientos/cortados?entorno=, POST …/cortados/{id}/reanudar {vista?,
  *   wandb?, grupo?} → TrabajoApi y DELETE …/cortados/{id}: entrenamientos que se cortaron
  *   (servidor apagado o fallo) y se pueden retomar desde su último checkpoint.
@@ -21,7 +23,7 @@
  */
 
 import { crearClienteHttp } from './http.js';
-import { crearApiTrabajos } from './trabajos.js';
+import { ESTADOS_FINALES, crearApiTrabajos } from './trabajos.js';
 
 /** Métodos que se pueden entrenar. */
 export const METODOS = Object.freeze({ EXPERTO: 'experto', BC: 'bc', GAIL: 'gail' });
@@ -100,11 +102,27 @@ export const CLAVES_POSICION = Object.freeze(new Set(['paso', 'iteracion', 'epoc
  *   => Promise<import('./trabajos.js').Trabajo>} crear
  * @property {(id: string, callbacks: import('./trabajos.js').CallbacksTrabajo)
  *   => import('./trabajos.js').ConexionTrabajo} seguir
+ * @property {(entorno: string) => Promise<import('./trabajos.js').Trabajo[]>} enMarcha
+ *   Entrenamientos de este entorno que no han terminado, del más reciente al más antiguo.
  * @property {(entorno: string) => Promise<Cortado[]>} cortados
  * @property {(id: string, datos?: {vista?: boolean, wandb?: boolean, grupo?: string},
  *   opciones?: {senal?: AbortSignal}) => Promise<import('./trabajos.js').Trabajo>} reanudar
  * @property {(id: string) => Promise<void>} descartarCortado
  */
+
+/**
+ * Entrenamientos de un entorno que siguen en el servidor (en cola, en marcha o en pausa),
+ * del más reciente al más antiguo.
+ *
+ * @param {import('./trabajos.js').Trabajo[]} trabajos
+ * @param {string} entorno
+ * @returns {import('./trabajos.js').Trabajo[]}
+ */
+export function entrenamientosEnMarcha(trabajos, entorno) {
+  return trabajos
+    .filter((t) => t.tipo === 'entrenamiento' && t.argumentos?.entorno === entorno && !ESTADOS_FINALES.has(t.estado))
+    .sort((a, b) => b.creado - a.creado);
+}
 
 /**
  * Crea la API de entrenamiento sobre el backend real.
@@ -126,6 +144,7 @@ export function crearApiEntrenamiento({ http = crearClienteHttp(), trabajos = cr
     partidas: (id) => http.obtener(`/biblioteca/${codificar(id)}/partidas`),
     crear: (datos, { senal } = {}) => http.enviar('/entrenamientos', datos, { senal }),
     seguir: (id, callbacks) => trabajos.seguir(id, callbacks),
+    enMarcha: async (entorno) => entrenamientosEnMarcha(await trabajos.listar({ tipo: 'entrenamiento' }), entorno),
     cortados: (entorno) => http.obtener('/entrenamientos/cortados', { parametros: { entorno } }),
     reanudar: (id, datos = {}, { senal } = {}) => http.enviar(`${cortado(id)}/reanudar`, datos, { senal }),
     descartarCortado: async (id) => {

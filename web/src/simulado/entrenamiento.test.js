@@ -57,7 +57,7 @@ describe('crear', () => {
     const api = crearApiEntrenamientoSimulada({ dibujar });
     const trabajo = await api.crear({ entorno: 'cartpole', metodo: 'gail', datos: DATOS, vista: true, wandb: false });
     expect(trabajo).toMatchObject({ tipo: 'entrenamiento', estado: 'en_marcha', interactivo: false,
-      argumentos: { entorno: 'cartpole', metodo: 'gail', ajustes: {}, datos: DATOS, cantidad: 10, semilla: 0,
+      argumentos: { entorno: 'cartpole', metodo: 'gail', ajustes: {}, datos: DATOS, cantidad: 10, semilla: 3000,
         vista: true, wandb: false, grupo: null, en_curso: expect.any(String) } });
     expect(trabajo.argumentos.nombre).toMatch(/^GAIL · CartPole · \d\d\/\d\d \d\d:\d\d$/);
     const otro = await api.crear({ entorno: 'cartpole', metodo: 'bc', datos: DATOS, cantidad: 4, nombre: 'Mío',
@@ -121,7 +121,7 @@ describe('seguir un entrenamiento', () => {
     expect(progresos().map((p) => p.iteracion)).toEqual([...progresos().keys()].map((i) => progresos()[i].iteracion));
     expect(progresos().some((p) => 'evaluacion/retorno_medio' in p)).toBe(true);
     expect(final()).toMatchObject({ estado: 'terminado', resultado: { modelo: { id: expect.any(String),
-      incompleto: false }, semilla: 0 } });
+      incompleto: false }, semilla: 1000 } });
     expect(progresos().at(-1)['evaluacion/retorno_medio']).toBeGreaterThanOrEqual(-90);
     expect(almacen.modelos).toHaveLength(1);
   });

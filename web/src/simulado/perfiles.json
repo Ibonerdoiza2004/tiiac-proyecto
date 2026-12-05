@@ -8,170 +8,242 @@
         "campo": "experto.pasos_totales",
         "bloque": "experto.trpo.pasos_por_iteracion"
       },
+      "semilla": 1000,
       "secciones": [
         {
           "clave": "experto",
+          "titulo": "Entrenamiento del experto",
           "campos": [
             {
               "clave": "pasos_totales",
               "tipo": "entero",
-              "min": 1,
               "valor": 1000000,
-              "ayuda": "Elección propia: tope del entrenamiento, que para al alcanzar el objetivo. Con el umbral de Gymnasium como objetivo, el experto lo alcanzaba en 100 000 pasos y 34 s."
+              "etiqueta": "Pasos de entrenamiento",
+              "ayuda": "Cuántos pasos del entorno juega como mucho.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "retorno_objetivo",
               "tipo": "real",
               "valor": -70,
-              "ayuda": "Elección propia: algo por encima del experto del paper (tabla 1: −75,25 ± 10,94, en Acrobot-v0) y más exigente que el umbral de Gymnasium (−100), con el que el experto paraba justo al cruzarlo."
+              "etiqueta": "Puntuación objetivo",
+              "ayuda": "Para antes si llega a esta puntuación media.",
+              "nivel": "basico"
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 2,
-              "ayuda": "Cada cuantas iteraciones se evalua y con cuantos episodios. Se evalua la politica estocastica, la que graba las demostraciones; se guarda la mejor y se para al alcanzar retorno_objetivo (eleccion propia: el original usa un snapshot fijo)."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
               "valor": 50,
-              "ayuda": "50 partidas por evaluación, como las estadísticas del paper: con 10, la mejor de muchas evaluaciones es optimista y el experto paraba antes de tiempo."
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
-              "valor": false
+              "valor": false,
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             }
           ]
         },
         {
           "clave": "experto.trpo",
+          "titulo": "Algoritmo del experto (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 5000,
-              "ayuda": "Código original (min_total_sa)."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole: 10 partidas a la vez, mismos pasos por iteración."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como el original."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 5000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -184,91 +256,125 @@
         "total": 500,
         "campo": "bc.epocas_maximas"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "bc",
+          "titulo": "Behavioral Cloning",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Politica de BC del paper: 2 capas ocultas de 100 neuronas con tanh."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Acciones continuas: log de la desviacion tipica inicial de la gaussiana (eleccion propia; 0.0 es el valor por defecto de las politicas de SB3)."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Normalizacion de observaciones con media y desviacion de train. Componentes con desviacion <= epsilon solo se centran."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente con los datos de entrenamiento.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan los pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam",
                 "rmsprop",
                 "sgd"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con minibatches de 128 (paper) y learning rate 1e-3 (codigo original). Las epocas maximas y la paciencia son eleccion propia: el original entrena un numero fijo de iteraciones y se queda con el mejor snapshot."
+              ]
             },
             {
               "clave": "batch_size",
               "tipo": "entero",
-              "min": 1,
-              "valor": 128
+              "valor": 128,
+              "etiqueta": "Tamaño de lote",
+              "ayuda": "Pares que usa en cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Velocidad de aprendizaje",
+              "ayuda": "Cuánto cambia la red en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "epocas_maximas",
               "tipo": "entero",
-              "min": 1,
-              "valor": 500
+              "valor": 500,
+              "etiqueta": "Épocas como máximo",
+              "ayuda": "Pasadas completas por los datos.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "paciencia",
               "tipo": "entero",
-              "min": 1,
-              "valor": 20
+              "valor": 20,
+              "etiqueta": "Paciencia",
+              "ayuda": "Épocas sin mejorar en validación antes de parar.",
+              "nivel": "basico",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 5,
-              "ayuda": "Código original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -281,247 +387,348 @@
         "total": 300,
         "campo": "gail.iteraciones"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "gail",
+          "titulo": "GAIL",
           "campos": [
             {
               "clave": "iteraciones",
               "tipo": "entero",
-              "min": 1,
               "valor": 300,
-              "ayuda": "Paper, tabla 2 (el código original usa max_iter 301)."
+              "etiqueta": "Iteraciones",
+              "ayuda": "Rondas de jugar, aprender y corregir al discriminador.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia; la evaluación final usa 50."
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como evalúa el original las políticas aprendidas."
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             },
             {
               "clave": "recompensa",
               "tipo": "opcion",
+              "valor": "log_d",
+              "etiqueta": "Recompensa",
+              "ayuda": "Cómo convierte la opinión del discriminador en recompensa.",
+              "nivel": "avanzado",
               "opciones": [
                 "log_d",
                 "menos_log_uno_menos_d"
-              ],
-              "valor": "log_d",
-              "ayuda": "Código original: log D, porque las partidas terminan al levantar el brazo (cuts_off_on_success: true en im_classic_pipeline.yaml)."
+              ]
             }
           ]
         },
         {
           "clave": "gail.discriminador",
+          "titulo": "Discriminador",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Misma arquitectura que la politica (paper, seccion 6)."
+              "etiqueta": "Capas del discriminador",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan sus pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con learning rate 0.01, un paso por iteracion y peso 0.001 de la entropia en la perdida (codigo original de GAIL)."
+              ]
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.01
+              "valor": 0.01,
+              "etiqueta": "Aprendizaje del discriminador",
+              "ayuda": "Cuánto cambia en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "pasos_adam",
               "tipo": "entero",
-              "min": 1,
-              "valor": 1
+              "valor": 1,
+              "etiqueta": "Actualizaciones por iteración",
+              "ayuda": "Veces que se corrige en cada iteración.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "peso_entropia",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Peso de la entropía",
+              "ayuda": "Evita que se confíe demasiado pronto.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "normalizar_entrada",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Eleccion propia: normalizacion fija con los pares expertos de train. El original la actualiza en cada iteracion tambien con pares del agente."
+              "etiqueta": "Normalizar entrada",
+              "ayuda": "Escala lo que recibe con los pares del experto.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             }
           ]
         },
         {
           "clave": "trpo",
+          "titulo": "Algoritmo del agente (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 5000,
-              "ayuda": "Código original (min_total_sa)."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole: 10 partidas a la vez, mismos pasos por iteración."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como el original."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 5000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 5,
-              "ayuda": "Código original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -537,169 +744,242 @@
         "campo": "experto.pasos_totales",
         "bloque": "experto.trpo.pasos_por_iteracion"
       },
+      "semilla": 1000,
       "secciones": [
         {
           "clave": "experto",
+          "titulo": "Entrenamiento del experto",
           "campos": [
             {
               "clave": "pasos_totales",
               "tipo": "entero",
-              "min": 1,
               "valor": 100000,
-              "ayuda": "Presupuesto máximo elegido; el congelado llegó a 500 en 60 000."
+              "etiqueta": "Pasos de entrenamiento",
+              "ayuda": "Cuántos pasos del entorno juega como mucho.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "retorno_objetivo",
               "tipo": "real",
               "valor": 500,
-              "ayuda": "Elección propia: máximo de CartPole-v1 (el umbral de Gymnasium es 475), como el experto perfecto del paper (200 ± 0 en CartPole-v0, tabla 1)."
+              "etiqueta": "Puntuación objetivo",
+              "ayuda": "Para antes si llega a esta puntuación media.",
+              "nivel": "basico"
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 2,
-              "ayuda": "Cada cuantas iteraciones se evalua y con cuantos episodios. Se evalua la politica estocastica, la que graba las demostraciones; se guarda la mejor y se para al alcanzar retorno_objetivo (eleccion propia: el original usa un snapshot fijo)."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
-              "valor": false
+              "valor": false,
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             }
           ]
         },
         {
           "clave": "experto.trpo",
+          "titulo": "Algoritmo del experto (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 5000,
-              "ayuda": "Paper Ho y Ermon (2016), tabla 2."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia: 10 partidas a la vez de 500 pasos por iteración; mismo número de pasos que con una, unas 2,7 veces más rápido (medido). Afecta también al experto."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": false,
-              "ayuda": "Elección propia: en CartPole no hace falta."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 5000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -712,91 +992,125 @@
         "total": 500,
         "campo": "bc.epocas_maximas"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "bc",
+          "titulo": "Behavioral Cloning",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Politica de BC del paper: 2 capas ocultas de 100 neuronas con tanh."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Acciones continuas: log de la desviacion tipica inicial de la gaussiana (eleccion propia; 0.0 es el valor por defecto de las politicas de SB3)."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Normalizacion de observaciones con media y desviacion de train. Componentes con desviacion <= epsilon solo se centran."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente con los datos de entrenamiento.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan los pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam",
                 "rmsprop",
                 "sgd"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con minibatches de 128 (paper) y learning rate 1e-3 (codigo original). Las epocas maximas y la paciencia son eleccion propia: el original entrena un numero fijo de iteraciones y se queda con el mejor snapshot."
+              ]
             },
             {
               "clave": "batch_size",
               "tipo": "entero",
-              "min": 1,
-              "valor": 128
+              "valor": 128,
+              "etiqueta": "Tamaño de lote",
+              "ayuda": "Pares que usa en cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Velocidad de aprendizaje",
+              "ayuda": "Cuánto cambia la red en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "epocas_maximas",
               "tipo": "entero",
-              "min": 1,
-              "valor": 500
+              "valor": 500,
+              "etiqueta": "Épocas como máximo",
+              "ayuda": "Pasadas completas por los datos.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "paciencia",
               "tipo": "entero",
-              "min": 1,
-              "valor": 20
+              "valor": 20,
+              "etiqueta": "Paciencia",
+              "ayuda": "Épocas sin mejorar en validación antes de parar.",
+              "nivel": "basico",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Código original de GAIL para CartPole (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -809,247 +1123,348 @@
         "total": 20,
         "campo": "gail.iteraciones"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "gail",
+          "titulo": "GAIL",
           "campos": [
             {
               "clave": "iteraciones",
               "tipo": "entero",
-              "min": 1,
               "valor": 20,
-              "ayuda": "Elección propia por regla 5/20; el paper usa 300 (tabla 2) y el original, 301."
+              "etiqueta": "Iteraciones",
+              "ayuda": "Rondas de jugar, aprender y corregir al discriminador.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia: validaciones en 10 y 20 iteraciones."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia; la evaluación final usa 50."
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como evalúa el original las políticas aprendidas."
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             },
             {
               "clave": "recompensa",
               "tipo": "opcion",
+              "valor": "menos_log_uno_menos_d",
+              "etiqueta": "Recompensa",
+              "ayuda": "Cómo convierte la opinión del discriminador en recompensa.",
+              "nivel": "avanzado",
               "opciones": [
                 "log_d",
                 "menos_log_uno_menos_d"
-              ],
-              "valor": "menos_log_uno_menos_d",
-              "ayuda": "Código original de GAIL: −log(1 − D), porque las partidas terminan al fallar (cuts_off_on_success: false en im_classic_pipeline.yaml)."
+              ]
             }
           ]
         },
         {
           "clave": "gail.discriminador",
+          "titulo": "Discriminador",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Misma arquitectura que la politica (paper, seccion 6)."
+              "etiqueta": "Capas del discriminador",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan sus pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con learning rate 0.01, un paso por iteracion y peso 0.001 de la entropia en la perdida (codigo original de GAIL)."
+              ]
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.01
+              "valor": 0.01,
+              "etiqueta": "Aprendizaje del discriminador",
+              "ayuda": "Cuánto cambia en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "pasos_adam",
               "tipo": "entero",
-              "min": 1,
-              "valor": 1
+              "valor": 1,
+              "etiqueta": "Actualizaciones por iteración",
+              "ayuda": "Veces que se corrige en cada iteración.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "peso_entropia",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Peso de la entropía",
+              "ayuda": "Evita que se confíe demasiado pronto.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "normalizar_entrada",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Eleccion propia: normalizacion fija con los pares expertos de train. El original la actualiza en cada iteracion tambien con pares del agente."
+              "etiqueta": "Normalizar entrada",
+              "ayuda": "Escala lo que recibe con los pares del experto.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             }
           ]
         },
         {
           "clave": "trpo",
+          "titulo": "Algoritmo del agente (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 5000,
-              "ayuda": "Paper Ho y Ermon (2016), tabla 2."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia: 10 partidas a la vez de 500 pasos por iteración; mismo número de pasos que con una, unas 2,7 veces más rápido (medido). Afecta también al experto."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": false,
-              "ayuda": "Elección propia: en CartPole no hace falta."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 5000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Código original de GAIL para CartPole (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -1065,164 +1480,242 @@
         "campo": "experto.pasos_totales",
         "bloque": "experto.trpo.pasos_por_iteracion"
       },
+      "semilla": 1000,
       "secciones": [
         {
           "clave": "experto",
+          "titulo": "Entrenamiento del experto",
           "campos": [
             {
               "clave": "pasos_totales",
               "tipo": "entero",
-              "min": 1,
               "valor": 25000000,
-              "ayuda": "25 M pasos, el presupuesto de antes (500 iteraciones de 50 000, como el snapshot del experto original, iter0000500). Con iteraciones de 2048 no es múltiplo: para en la primera que lo supera (12 208 iteraciones, 25 001 984 pasos)."
+              "etiqueta": "Pasos de entrenamiento",
+              "ayuda": "Cuántos pasos del entorno juega como mucho.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "retorno_objetivo",
               "tipo": "real",
               "valor": 5000,
-              "ayuda": "Elección propia: por encima del experto del paper (tabla 1: 4463,46 ± 105,83, en HalfCheetah-v1) y del umbral de Gymnasium (4800)."
+              "etiqueta": "Puntuación objetivo",
+              "ayuda": "Para antes si llega a esta puntuación media.",
+              "nivel": "basico"
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 50,
-              "ayuda": "Cada 50 iteraciones, unos 100 000 pasos, como antes (2 iteraciones de 50 000)."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
-              "valor": false
+              "valor": false,
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             }
           ]
         },
         {
           "clave": "experto.trpo",
+          "titulo": "Algoritmo del experto (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 64,
                 64
               ],
-              "ayuda": "MlpPolicy por defecto de sb3 (RL Zoo no da policy_kwargs)."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
-              "valor": 0.99
+              "valor": 0.99,
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
-              "valor": 0.95
+              "valor": 0.95,
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.04,
-              "ayuda": "La única clave propia de HalfCheetah-v4 en RL Zoo."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
-              "valor": 0.1
+              "valor": 0.1,
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 2048,
-              "ayuda": "n_steps 1024 × n_envs 2."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
-              "valor": 2
+              "valor": 2,
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 25,
-              "ayuda": "cg_max_steps."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "learning_rate (el del crítico en sb3-contrib)."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 20,
-              "ayuda": "n_critic_updates."
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 128,
-              "ayuda": "batch_size."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -1235,91 +1728,125 @@
         "total": 500,
         "campo": "bc.epocas_maximas"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "bc",
+          "titulo": "Behavioral Cloning",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Politica de BC del paper: 2 capas ocultas de 100 neuronas con tanh."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Acciones continuas: log de la desviacion tipica inicial de la gaussiana (eleccion propia; 0.0 es el valor por defecto de las politicas de SB3)."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Normalizacion de observaciones con media y desviacion de train. Componentes con desviacion <= epsilon solo se centran."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente con los datos de entrenamiento.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan los pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam",
                 "rmsprop",
                 "sgd"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con minibatches de 128 (paper) y learning rate 1e-3 (codigo original). Las epocas maximas y la paciencia son eleccion propia: el original entrena un numero fijo de iteraciones y se queda con el mejor snapshot."
+              ]
             },
             {
               "clave": "batch_size",
               "tipo": "entero",
-              "min": 1,
-              "valor": 128
+              "valor": 128,
+              "etiqueta": "Tamaño de lote",
+              "ayuda": "Pares que usa en cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Velocidad de aprendizaje",
+              "ayuda": "Cuánto cambia la red en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "epocas_maximas",
               "tipo": "entero",
-              "min": 1,
-              "valor": 500
+              "valor": 500,
+              "etiqueta": "Épocas como máximo",
+              "ayuda": "Pasadas completas por los datos.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "paciencia",
               "tipo": "entero",
-              "min": 1,
-              "valor": 20
+              "valor": 20,
+              "etiqueta": "Paciencia",
+              "ayuda": "Épocas sin mejorar en validación antes de parar.",
+              "nivel": "basico",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 20,
-              "ayuda": "Código original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -1332,247 +1859,348 @@
         "total": 500,
         "campo": "gail.iteraciones"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "gail",
+          "titulo": "GAIL",
           "campos": [
             {
               "clave": "iteraciones",
               "tipo": "entero",
-              "min": 1,
               "valor": 500,
-              "ayuda": "Código original (max_iter 501)."
+              "etiqueta": "Iteraciones",
+              "ayuda": "Rondas de jugar, aprender y corregir al discriminador.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia; la evaluación final usa 50."
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como evalúa el original las políticas aprendidas."
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             },
             {
               "clave": "recompensa",
               "tipo": "opcion",
+              "valor": "menos_log_uno_menos_d",
+              "etiqueta": "Recompensa",
+              "ayuda": "Cómo convierte la opinión del discriminador en recompensa.",
+              "nivel": "avanzado",
               "opciones": [
                 "log_d",
                 "menos_log_uno_menos_d"
-              ],
-              "valor": "menos_log_uno_menos_d",
-              "ayuda": "Código original: −log(1 − D), porque las partidas no terminan al tener éxito (cuts_off_on_success: false en im_pipeline.yaml)."
+              ]
             }
           ]
         },
         {
           "clave": "gail.discriminador",
+          "titulo": "Discriminador",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Misma arquitectura que la politica (paper, seccion 6)."
+              "etiqueta": "Capas del discriminador",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan sus pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con learning rate 0.01, un paso por iteracion y peso 0.001 de la entropia en la perdida (codigo original de GAIL)."
+              ]
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.01
+              "valor": 0.01,
+              "etiqueta": "Aprendizaje del discriminador",
+              "ayuda": "Cuánto cambia en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "pasos_adam",
               "tipo": "entero",
-              "min": 1,
-              "valor": 1
+              "valor": 1,
+              "etiqueta": "Actualizaciones por iteración",
+              "ayuda": "Veces que se corrige en cada iteración.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "peso_entropia",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Peso de la entropía",
+              "ayuda": "Evita que se confíe demasiado pronto.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "normalizar_entrada",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Eleccion propia: normalizacion fija con los pares expertos de train. El original la actualiza en cada iteracion tambien con pares del agente."
+              "etiqueta": "Normalizar entrada",
+              "ayuda": "Escala lo que recibe con los pares del experto.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             }
           ]
         },
         {
           "clave": "trpo",
+          "titulo": "Algoritmo del agente (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 50000,
-              "ayuda": "Código original (min_total_sa)."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole: 10 partidas a la vez, mismos pasos por iteración."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como el original; en MuJoCo hace falta."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 50 000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 20,
-              "ayuda": "Código original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -1588,170 +2216,242 @@
         "campo": "experto.pasos_totales",
         "bloque": "experto.trpo.pasos_por_iteracion"
       },
+      "semilla": 1000,
       "secciones": [
         {
           "clave": "experto",
+          "titulo": "Entrenamiento del experto",
           "campos": [
             {
               "clave": "pasos_totales",
               "tipo": "entero",
-              "min": 1,
               "valor": 1000000,
-              "ayuda": "Elección propia: tope del entrenamiento, que para al alcanzar el objetivo. Con el umbral de Gymnasium como objetivo, el experto lo alcanzaba en 150 000 pasos y 40 s."
+              "etiqueta": "Pasos de entrenamiento",
+              "ayuda": "Cuántos pasos del entorno juega como mucho.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "retorno_objetivo",
               "tipo": "real",
               "valor": -90,
-              "ayuda": "Elección propia: algo por encima del experto del paper (tabla 1: −98,75 ± 8,71) y más exigente que el umbral de Gymnasium (−110), con el que el experto paraba justo al cruzarlo."
+              "etiqueta": "Puntuación objetivo",
+              "ayuda": "Para antes si llega a esta puntuación media.",
+              "nivel": "basico"
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 2,
-              "ayuda": "Cada cuantas iteraciones se evalua y con cuantos episodios. Se evalua la politica estocastica, la que graba las demostraciones; se guarda la mejor y se para al alcanzar retorno_objetivo (eleccion propia: el original usa un snapshot fijo)."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
               "valor": 50,
-              "ayuda": "50 partidas por evaluación, como las estadísticas del paper: con 10, la mejor de muchas evaluaciones es optimista y el experto paraba antes de tiempo."
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
-              "valor": false
+              "valor": false,
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             }
           ]
         },
         {
           "clave": "experto.trpo",
+          "titulo": "Algoritmo del experto (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 5000,
-              "ayuda": "Código original (min_total_sa)."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole: 10 partidas a la vez, mismos pasos por iteración."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como el original."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 5000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -1764,91 +2464,125 @@
         "total": 500,
         "campo": "bc.epocas_maximas"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "bc",
+          "titulo": "Behavioral Cloning",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Politica de BC del paper: 2 capas ocultas de 100 neuronas con tanh."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Acciones continuas: log de la desviacion tipica inicial de la gaussiana (eleccion propia; 0.0 es el valor por defecto de las politicas de SB3)."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Normalizacion de observaciones con media y desviacion de train. Componentes con desviacion <= epsilon solo se centran."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente con los datos de entrenamiento.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan los pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam",
                 "rmsprop",
                 "sgd"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con minibatches de 128 (paper) y learning rate 1e-3 (codigo original). Las epocas maximas y la paciencia son eleccion propia: el original entrena un numero fijo de iteraciones y se queda con el mejor snapshot."
+              ]
             },
             {
               "clave": "batch_size",
               "tipo": "entero",
-              "min": 1,
-              "valor": 128
+              "valor": 128,
+              "etiqueta": "Tamaño de lote",
+              "ayuda": "Pares que usa en cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Velocidad de aprendizaje",
+              "ayuda": "Cuánto cambia la red en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "epocas_maximas",
               "tipo": "entero",
-              "min": 1,
-              "valor": 500
+              "valor": 500,
+              "etiqueta": "Épocas como máximo",
+              "ayuda": "Pasadas completas por los datos.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "paciencia",
               "tipo": "entero",
-              "min": 1,
-              "valor": 20
+              "valor": 20,
+              "etiqueta": "Paciencia",
+              "ayuda": "Épocas sin mejorar en validación antes de parar.",
+              "nivel": "basico",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 5,
-              "ayuda": "Código original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -1861,247 +2595,348 @@
         "total": 300,
         "campo": "gail.iteraciones"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "gail",
+          "titulo": "GAIL",
           "campos": [
             {
               "clave": "iteraciones",
               "tipo": "entero",
-              "min": 1,
               "valor": 300,
-              "ayuda": "Paper, tabla 2 (el código original usa max_iter 301)."
+              "etiqueta": "Iteraciones",
+              "ayuda": "Rondas de jugar, aprender y corregir al discriminador.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia; la evaluación final usa 50."
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como evalúa el original las políticas aprendidas."
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             },
             {
               "clave": "recompensa",
               "tipo": "opcion",
+              "valor": "log_d",
+              "etiqueta": "Recompensa",
+              "ayuda": "Cómo convierte la opinión del discriminador en recompensa.",
+              "nivel": "avanzado",
               "opciones": [
                 "log_d",
                 "menos_log_uno_menos_d"
-              ],
-              "valor": "log_d",
-              "ayuda": "Código original: log D, porque las partidas terminan al llegar a la meta (cuts_off_on_success: true en im_classic_pipeline.yaml)."
+              ]
             }
           ]
         },
         {
           "clave": "gail.discriminador",
+          "titulo": "Discriminador",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Misma arquitectura que la politica (paper, seccion 6)."
+              "etiqueta": "Capas del discriminador",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan sus pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con learning rate 0.01, un paso por iteracion y peso 0.001 de la entropia en la perdida (codigo original de GAIL)."
+              ]
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.01
+              "valor": 0.01,
+              "etiqueta": "Aprendizaje del discriminador",
+              "ayuda": "Cuánto cambia en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "pasos_adam",
               "tipo": "entero",
-              "min": 1,
-              "valor": 1
+              "valor": 1,
+              "etiqueta": "Actualizaciones por iteración",
+              "ayuda": "Veces que se corrige en cada iteración.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "peso_entropia",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Peso de la entropía",
+              "ayuda": "Evita que se confíe demasiado pronto.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "normalizar_entrada",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Eleccion propia: normalizacion fija con los pares expertos de train. El original la actualiza en cada iteracion tambien con pares del agente."
+              "etiqueta": "Normalizar entrada",
+              "ayuda": "Escala lo que recibe con los pares del experto.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             }
           ]
         },
         {
           "clave": "trpo",
+          "titulo": "Algoritmo del agente (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 5000,
-              "ayuda": "Código original (min_total_sa)."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole: 10 partidas a la vez, mismos pasos por iteración."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como el original."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 5000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 5,
-              "ayuda": "Código original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -2117,166 +2952,242 @@
         "campo": "experto.pasos_totales",
         "bloque": "experto.trpo.pasos_por_iteracion"
       },
+      "semilla": 1000,
       "secciones": [
         {
           "clave": "experto",
+          "titulo": "Entrenamiento del experto",
           "campos": [
             {
               "clave": "pasos_totales",
               "tipo": "entero",
-              "min": 1,
               "valor": 25000000,
-              "ayuda": "25 M pasos, el presupuesto de antes (500 iteraciones de 50 000, como los snapshots de los expertos MuJoCo originales, iter0000500). Con iteraciones de 2048 no es múltiplo: para en la primera que lo supera (12 208 iteraciones, 25 001 984 pasos)."
+              "etiqueta": "Pasos de entrenamiento",
+              "ayuda": "Cuántos pasos del entorno juega como mucho.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "retorno_objetivo",
               "tipo": "real",
               "valor": -3.5,
-              "ayuda": "Elección propia: por encima del experto del paper (tabla 1: −4,09) y del umbral de Gymnasium (reward_threshold de Reacher-v5, −3,75)."
+              "etiqueta": "Puntuación objetivo",
+              "ayuda": "Para antes si llega a esta puntuación media.",
+              "nivel": "basico"
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 50,
-              "ayuda": "Cada 50 iteraciones, unos 100 000 pasos, como antes (2 iteraciones de 50 000)."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
-              "valor": false
+              "valor": false,
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             }
           ]
         },
         {
           "clave": "experto.trpo",
+          "titulo": "Algoritmo del experto (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 256,
                 256
               ],
-              "ayuda": "policy_kwargs: net_arch pi y vf [256, 256]."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "relu",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "relu",
-              "ayuda": "policy_kwargs: activation_fn nn.ReLU."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
-              "valor": 0.99
+              "valor": 0.99,
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
-              "valor": 0.95
+              "valor": 0.95,
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "RL Zoo no lo fija: el valor por defecto de sb3-contrib."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
-              "valor": 0.1
+              "valor": 0.1,
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 2048,
-              "ayuda": "n_steps 1024 × n_envs 2."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
-              "valor": 2
+              "valor": 2,
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": -1,
-              "ayuda": "policy_kwargs: log_std_init -1."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
               "valor": false,
-              "ayuda": "policy_kwargs: ortho_init False."
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 25,
-              "ayuda": "cg_max_steps."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "learning_rate (el del crítico en sb3-contrib)."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 20,
-              "ayuda": "n_critic_updates."
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 128,
-              "ayuda": "batch_size."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -2289,91 +3200,125 @@
         "total": 500,
         "campo": "bc.epocas_maximas"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "bc",
+          "titulo": "Behavioral Cloning",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Politica de BC del paper: 2 capas ocultas de 100 neuronas con tanh."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Acciones continuas: log de la desviacion tipica inicial de la gaussiana (eleccion propia; 0.0 es el valor por defecto de las politicas de SB3)."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Normalizacion de observaciones con media y desviacion de train. Componentes con desviacion <= epsilon solo se centran."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente con los datos de entrenamiento.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan los pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam",
                 "rmsprop",
                 "sgd"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con minibatches de 128 (paper) y learning rate 1e-3 (codigo original). Las epocas maximas y la paciencia son eleccion propia: el original entrena un numero fijo de iteraciones y se queda con el mejor snapshot."
+              ]
             },
             {
               "clave": "batch_size",
               "tipo": "entero",
-              "min": 1,
-              "valor": 128
+              "valor": 128,
+              "etiqueta": "Tamaño de lote",
+              "ayuda": "Pares que usa en cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Velocidad de aprendizaje",
+              "ayuda": "Cuánto cambia la red en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "epocas_maximas",
               "tipo": "entero",
-              "min": 1,
-              "valor": 500
+              "valor": 500,
+              "etiqueta": "Épocas como máximo",
+              "ayuda": "Pasadas completas por los datos.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "paciencia",
               "tipo": "entero",
-              "min": 1,
-              "valor": 20
+              "valor": 20,
+              "etiqueta": "Paciencia",
+              "ayuda": "Épocas sin mejorar en validación antes de parar.",
+              "nivel": "basico",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 20,
-              "ayuda": "Como los MuJoCo del original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }
@@ -2386,247 +3331,348 @@
         "total": 500,
         "campo": "gail.iteraciones"
       },
+      "semilla": 3000,
       "secciones": [
         {
           "clave": "gail",
+          "titulo": "GAIL",
           "campos": [
             {
               "clave": "iteraciones",
               "tipo": "entero",
-              "min": 1,
               "valor": 500,
-              "ayuda": "Como los MuJoCo del original (max_iter 501)."
+              "etiqueta": "Iteraciones",
+              "ayuda": "Rondas de jugar, aprender y corregir al discriminador.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "evaluar_cada",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole."
+              "etiqueta": "Evaluar cada",
+              "ayuda": "Cada cuántas iteraciones mide su puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "episodios_evaluacion",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia; la evaluación final usa 50."
+              "etiqueta": "Partidas por evaluación",
+              "ayuda": "Partidas con las que se mide la puntuación.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "evaluacion_determinista",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como evalúa el original las políticas aprendidas."
+              "etiqueta": "Evaluar sin azar",
+              "ayuda": "Elige siempre la acción más probable al medir.",
+              "nivel": "avanzado"
             },
             {
               "clave": "recompensa",
               "tipo": "opcion",
+              "valor": "menos_log_uno_menos_d",
+              "etiqueta": "Recompensa",
+              "ayuda": "Cómo convierte la opinión del discriminador en recompensa.",
+              "nivel": "avanzado",
               "opciones": [
                 "log_d",
                 "menos_log_uno_menos_d"
-              ],
-              "valor": "menos_log_uno_menos_d",
-              "ayuda": "Como los MuJoCo del original: −log(1 − D). Las partidas duran siempre 50 pasos: no terminan al tener éxito (cuts_off_on_success: false en im_pipeline.yaml)."
+              ]
             }
           ]
         },
         {
           "clave": "gail.discriminador",
+          "titulo": "Discriminador",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Misma arquitectura que la politica (paper, seccion 6)."
+              "etiqueta": "Capas del discriminador",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh"
+              ]
             },
             {
               "clave": "optimizador",
               "tipo": "opcion",
+              "valor": "adam",
+              "etiqueta": "Optimizador",
+              "ayuda": "Método con el que se ajustan sus pesos.",
+              "nivel": "avanzado",
               "opciones": [
                 "adam"
-              ],
-              "valor": "adam",
-              "ayuda": "Adam con learning rate 0.01, un paso por iteracion y peso 0.001 de la entropia en la perdida (codigo original de GAIL)."
+              ]
             },
             {
               "clave": "learning_rate",
               "tipo": "real",
-              "valor": 0.01
+              "valor": 0.01,
+              "etiqueta": "Aprendizaje del discriminador",
+              "ayuda": "Cuánto cambia en cada actualización.",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "pasos_adam",
               "tipo": "entero",
-              "min": 1,
-              "valor": 1
+              "valor": 1,
+              "etiqueta": "Actualizaciones por iteración",
+              "ayuda": "Veces que se corrige en cada iteración.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "peso_entropia",
               "tipo": "real",
-              "valor": 0.001
+              "valor": 0.001,
+              "etiqueta": "Peso de la entropía",
+              "ayuda": "Evita que se confíe demasiado pronto.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "normalizar_entrada",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Eleccion propia: normalizacion fija con los pares expertos de train. El original la actualiza en cada iteracion tambien con pares del agente."
+              "etiqueta": "Normalizar entrada",
+              "ayuda": "Escala lo que recibe con los pares del experto.",
+              "nivel": "avanzado"
             },
             {
               "clave": "epsilon_normalizacion",
               "tipo": "real",
-              "valor": 0.000001
+              "valor": 0.000001,
+              "etiqueta": "Épsilon de la normalización",
+              "ayuda": "Evita dividir entre cero al normalizar.",
+              "nivel": "avanzado",
+              "min": 0
             }
           ]
         },
         {
           "clave": "trpo",
+          "titulo": "Algoritmo del agente (TRPO)",
           "campos": [
             {
               "clave": "capas_ocultas",
               "tipo": "lista_enteros",
-              "min": 1,
               "valor": [
                 100,
                 100
               ],
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              "etiqueta": "Capas de la red",
+              "ayuda": "Neuronas de cada capa oculta.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "activacion",
               "tipo": "opcion",
+              "valor": "tanh",
+              "etiqueta": "Activación",
+              "ayuda": "Función entre las capas de la red.",
+              "nivel": "avanzado",
               "opciones": [
                 "relu",
                 "tanh"
-              ],
-              "valor": "tanh",
-              "ayuda": "Paper Ho y Ermon (2016), sección 6."
+              ]
             },
             {
               "clave": "gamma",
               "tipo": "real",
               "valor": 0.995,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Descuento",
+              "ayuda": "Cuánto pesan las recompensas futuras (cerca de 1, mucho).",
+              "nivel": "basico",
+              "min": 0,
+              "max": 1,
+              "paso": 0.001
             },
             {
               "clave": "gae_lambda",
               "tipo": "real",
               "valor": 0.97,
-              "ayuda": "Paper Ho y Ermon (2016), apéndice B."
+              "etiqueta": "Lambda de GAE",
+              "ayuda": "Equilibrio entre sesgo y varianza al estimar ventajas.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.01
             },
             {
               "clave": "target_kl",
               "tipo": "real",
               "valor": 0.01,
-              "ayuda": "Código original de GAIL (max_kl)."
+              "etiqueta": "Cambio máximo por iteración",
+              "ayuda": "Cuánto puede cambiar la política en cada paso (KL).",
+              "nivel": "basico",
+              "min": 0,
+              "paso": 0.001
             },
             {
               "clave": "cg_damping",
               "tipo": "real",
               "valor": 0.1,
-              "ayuda": "Código original de GAIL."
+              "etiqueta": "Amortiguación",
+              "ayuda": "Estabiliza el cálculo de la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.01
             },
             {
               "clave": "pasos_por_iteracion",
               "tipo": "entero",
-              "min": 1,
               "valor": 50000,
-              "ayuda": "Como los MuJoCo del original (min_total_sa)."
+              "etiqueta": "Pasos por iteración",
+              "ayuda": "Experiencia que recoge antes de cada actualización.",
+              "nivel": "basico",
+              "min": 1
             },
             {
               "clave": "n_entornos",
               "tipo": "entero",
-              "min": 1,
               "valor": 10,
-              "ayuda": "Elección propia, como en CartPole: 10 partidas a la vez, mismos pasos por iteración."
+              "etiqueta": "Partidas en paralelo",
+              "ayuda": "Entornos que juegan a la vez (más rápido, igual de válido).",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "normalizar_observaciones",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Como el original; en MuJoCo hace falta."
+              "etiqueta": "Normalizar observaciones",
+              "ayuda": "Escala lo que ve el agente a valores parecidos.",
+              "nivel": "avanzado"
             },
             {
               "clave": "limite_normalizacion",
               "tipo": "real",
               "valor": 10,
-              "ayuda": "recorte tras normalizar (valor de sb3)"
+              "etiqueta": "Límite de la normalización",
+              "ayuda": "Recorta las observaciones normalizadas a este valor.",
+              "nivel": "avanzado",
+              "min": 0
             },
             {
               "clave": "normalizar_ventajas",
               "tipo": "booleano",
               "valor": true,
-              "ayuda": "Ventajas estandarizadas antes del paso de la politica, como el original."
+              "etiqueta": "Normalizar ventajas",
+              "ayuda": "Escala las ventajas antes de actualizar.",
+              "nivel": "avanzado"
             },
             {
               "clave": "log_std_inicial",
               "tipo": "real",
               "valor": 0,
-              "ayuda": "Politica: log de la desviacion tipica inicial de la gaussiana (acciones continuas) e inicializacion ortogonal de los pesos; valores por defecto de sb3."
+              "etiqueta": "Exploración inicial",
+              "ayuda": "Cuánto azar tienen al principio las acciones continuas (logaritmo).",
+              "nivel": "avanzado"
             },
             {
               "clave": "inicializacion_ortogonal",
               "tipo": "booleano",
-              "valor": true
+              "valor": true,
+              "etiqueta": "Inicialización ortogonal",
+              "ayuda": "Cómo se eligen los pesos iniciales de la red.",
+              "nivel": "avanzado"
             },
             {
               "clave": "pasos_gradiente_conjugado",
               "tipo": "entero",
-              "min": 1,
               "valor": 15,
-              "ayuda": "Paso de la politica (valores por defecto de sb3-contrib)."
+              "etiqueta": "Pasos de gradiente conjugado",
+              "ayuda": "Iteraciones para calcular la dirección de mejora.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "busqueda_lineal_factor",
               "tipo": "real",
-              "valor": 0.8
+              "valor": 0.8,
+              "etiqueta": "Factor de la búsqueda lineal",
+              "ayuda": "Cuánto se acorta el paso si no mejora.",
+              "nivel": "avanzado",
+              "min": 0,
+              "max": 1,
+              "paso": 0.05
             },
             {
               "clave": "busqueda_lineal_maximo",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Intentos de la búsqueda lineal",
+              "ayuda": "Veces que se acorta el paso como mucho.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "learning_rate_valor",
               "tipo": "real",
               "valor": 0.001,
-              "ayuda": "Red de valor: el original da un paso de region de confianza; sb3 usa Adam por minibatches (diferencia documentada). batch_size_valor debe dividir los pasos de cada iteracion: 250 divide 5000."
+              "etiqueta": "Aprendizaje del crítico",
+              "ayuda": "Velocidad con la que aprende a valorar los estados.",
+              "nivel": "avanzado",
+              "min": 0,
+              "paso": 0.0001
             },
             {
               "clave": "pasos_valor",
               "tipo": "entero",
-              "min": 1,
-              "valor": 10
+              "valor": 10,
+              "etiqueta": "Pasadas del crítico",
+              "ayuda": "Veces que repasa la experiencia para aprender a valorar.",
+              "nivel": "avanzado",
+              "min": 1
             },
             {
               "clave": "batch_size_valor",
               "tipo": "entero",
-              "min": 1,
               "valor": 250,
-              "ayuda": "Divide los 50 000 pasos de cada iteración."
+              "etiqueta": "Lote del crítico",
+              "ayuda": "Pasos que usa en cada actualización del crítico.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         },
         {
           "clave": "demostraciones",
+          "titulo": "Demostraciones",
           "campos": [
             {
               "clave": "frecuencia_pares",
               "tipo": "entero",
-              "min": 1,
               "valor": 20,
-              "ayuda": "Como los MuJoCo del original (data_subsamp_freq)."
+              "etiqueta": "Un par de cada",
+              "ayuda": "Usa uno de cada tantos pares de las demostraciones.",
+              "nivel": "avanzado",
+              "min": 1
             }
           ]
         }

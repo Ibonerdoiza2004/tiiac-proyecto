@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { MODOS } from '../api/laboratorio.js';
 import { METODOS } from '../api/entrenamiento.js';
+import useCarga from '../componentes/useCarga.js';
+import { leerSemilla } from '../componentes/validar.js';
 import { buscarEntorno } from '../entornos.js';
 import PanelEntrenamiento from '../entrenamiento/PanelEntrenamiento.jsx';
 import { contar } from './revision.js';
@@ -53,6 +55,11 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
   const [partidas, setPartidas] = useState('');
   const [maximo, setMaximo] = useState(null);
   const [vista, setVista] = useState(true);
+  // Experto que se ve ('' es el de por defecto del servidor, el congelado) y semilla escrita.
+  const [experto, setExperto] = useState('');
+  const [semilla, setSemilla] = useState('');
+  const [semillaPerfil, setSemillaPerfil] = useState(null);
+  const [errorSemilla, setErrorSemilla] = useState(null);
   // Última partida que el jugador empezó (con cualquier tecla o con el botón).
   const [empezada, setEmpezada] = useState(null);
   const [errorPartidas, setErrorPartidas] = useState(null);
@@ -69,10 +76,13 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
     setErrorConfiguracion(null);
     let vigente = true;
     setMaximo(null);
+    setSemillaPerfil(null);
+    setExperto('');
     api.configuracion(entorno).then((configuracion) => {
       if (vigente) {
         setPartidas(String(configuracion.partidas_experto));
         setMaximo(configuracion.partidas_maximas ?? null);
+        setSemillaPerfil(configuracion.semilla ?? null);
       }
     }).catch((error) => {
       if (vigente) {
@@ -85,6 +95,9 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
     };
   }, [api, entorno, jugarAMano]);
 
+  // Después de pedir la configuración, que es lo primero que necesita el panel.
+  const expertos = useCarga(modo === MODOS.EXPERTO ? () => api.expertos(entorno) : null, `${entorno}:${modo}`);
+
   useEffect(() => {
     alCambiarOcupado?.(ocupado);
   }, [alCambiarOcupado, ocupado]);
@@ -95,16 +108,27 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
   ultimoEstado.current = estado;
   const ultimaEmpezada = useRef(empezada);
   ultimaEmpezada.current = empezada;
-  const empezar = () => {
-    setEmpezada(ultimoEstado.current.partida);
-    ordenEmpezar();
+  /** Marca como empezada la partida que espera, si la orden que la empieza salió. */
+  const marcarEmpezada = (enviada) => {
+    if (enviada && esperaEmpezar(ultimoEstado.current, ultimaEmpezada.current)) {
+      setEmpezada(ultimoEstado.current.partida);
+    }
   };
+  const empezar = () => marcarEmpezada(ordenEmpezar());
   useEffect(() => {
     if (!jugando || sesion?.argumentos?.modo !== MODOS.MANUAL) {
       return undefined;
     }
     const pulsadas = [];
-    const actualizar = () => enviarAccion(accionDeTeclas(entorno, pulsadas));
+    // Solo una acción de control que sale empieza la partida que espera: la repetición
+    // automática de una tecla que sigue pulsada no manda nada, y el servidor sigue esperando.
+    const actualizar = () => {
+      const accion = accionDeTeclas(entorno, pulsadas);
+      const enviada = enviarAccion(accion);
+      if (accion !== null) {
+        marcarEmpezada(enviada);
+      }
+    };
     const abajo = (evento) => {
       if (EDITABLES.has(evento.target?.tagName)) {
         return;
@@ -114,13 +138,9 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
         // Cualquier otra tecla empieza la partida que espera; una de control ya la empieza.
         if (porEmpezar) {
           evento.preventDefault();
-          setEmpezada(ultimoEstado.current.partida);
-          ordenEmpezar();
+          marcarEmpezada(ordenEmpezar());
         }
         return;
-      }
-      if (porEmpezar) {
-        setEmpezada(ultimoEstado.current.partida);
       }
       evento.preventDefault();
       const tecla = normalizarTecla(evento.key);
@@ -154,18 +174,21 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
 
   const iniciar = () => {
     setEmpezada(null);
+    const valorSemilla = leerSemilla(semilla);
+    setErrorSemilla(valorSemilla === null ? 'Escribe un número entero, 0 o más, o déjalo vacío.' : null);
     if (manual) {
-      juego.iniciar({ entorno, modo });
+      if (valorSemilla !== null) {
+        juego.iniciar({ entorno, modo, semilla: valorSemilla });
+      }
       return;
     }
     const cantidad = partidasValidas(partidas, maximo);
-    if (cantidad === null) {
-      setErrorPartidas(maximo === null ? 'Escribe un número entero de partidas, 1 o más.'
-        : `Escribe un número entero de partidas entre 1 y ${maximo}.`);
+    setErrorPartidas(cantidad !== null ? null : maximo === null ? 'Escribe un número entero de partidas, 1 o más.'
+      : `Escribe un número entero de partidas entre 1 y ${maximo}.`);
+    if (cantidad === null || valorSemilla === null) {
       return;
     }
-    setErrorPartidas(null);
-    juego.iniciar({ entorno, modo, partidas: cantidad, vista });
+    juego.iniciar({ entorno, modo, partidas: cantidad, vista, experto: experto || undefined, semilla: valorSemilla });
   };
 
   const botones = accionesBotones(entorno);
@@ -204,6 +227,19 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
         <p className="nota">Juega hasta que quieras parar. La partida en curso no se guarda si no ha terminado.</p>
       ) : (
         <>
+          <label className="campo campo-corto">Experto
+            <select value={experto} disabled={ocupado} onChange={(e) => setExperto(e.target.value)}>
+              <option value="">Por defecto (el congelado)</option>
+              {(expertos.datos ?? []).map((m) => (
+                <option key={m.id} value={m.id} disabled={!m.valido}>
+                  {m.nombre}{m.valido ? '' : ` (no válido: ${m.motivo ?? 'sin motivo'})`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {expertos.error ? (
+            <p className="nota">No se pudo cargar la lista de expertos ({expertos.error}); se usará el de por defecto.</p>
+          ) : null}
           <label className="campo campo-corto">Partidas del experto
             <input type="number" inputMode="numeric" min="1" max={maximo ?? undefined} value={partidas}
               disabled={ocupado} aria-invalid={Boolean(errorPartidas)}
@@ -227,6 +263,17 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
           <p className="nota">El experto juega con su política estocástica, una semilla por partida.</p>
         </>
       )}
+      <label className="campo campo-corto">Semilla
+        <input type="text" inputMode="numeric" value={semilla} disabled={ocupado}
+          placeholder={semillaPerfil === null ? '' : `${semillaPerfil} (del perfil)`}
+          aria-invalid={Boolean(errorSemilla)} aria-describedby={errorSemilla ? 'error-semilla' : undefined}
+          onChange={(e) => {
+            setSemilla(e.target.value);
+            setErrorSemilla(null);
+          }} />
+      </label>
+      {errorSemilla ? <p className="error" id="error-semilla">{errorSemilla}</p> : null}
+      <p className="nota">Con la misma semilla, las partidas empiezan en los mismos estados; con la del perfil, en los de las demostraciones de la E1.</p>
 
       {fase === FASES.REVISION || fase === FASES.GUARDANDO ? (
         <RevisarPartidas partidas={juego.partidas} guardando={fase === FASES.GUARDANDO}
@@ -258,12 +305,7 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
               <>
                 {[['izquierda', '←', 'Izquierda'], ['derecha', '→', 'Derecha']].map(([lado, flecha, texto]) => (
                   <button key={lado} type="button" aria-label={texto}
-                    onPointerDown={() => {
-                      if (esperaEmpezar(estado, empezada)) {
-                        setEmpezada(estado.partida);
-                      }
-                      enviarAccion(botones[lado]);
-                    }}
+                    onPointerDown={() => marcarEmpezada(enviarAccion(botones[lado]))}
                     onPointerUp={() => enviarAccion(null)} onPointerLeave={() => enviarAccion(null)}
                     onPointerCancel={() => enviarAccion(null)}>{flecha}</button>
                 ))}

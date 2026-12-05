@@ -39,6 +39,15 @@ describe('crearApiLaboratorio', () => {
     expect(http.enviar).toHaveBeenCalledWith('/sesiones/s%2F1/guardar', { nombre: 'mías', partidas: [0, 2] });
     expect(await api.descartar('s/1')).toBeUndefined();
     expect(http.borrar).toHaveBeenCalledWith('/sesiones/s%2F1');
+    await api.descartar('s1', { alSalir: true });
+    expect(http.borrar).toHaveBeenLastCalledWith('/sesiones/s1', { alSalir: true });
+  });
+
+  it('los expertos salen de los modelos de la biblioteca del entorno', async () => {
+    const { http, api } = dobles();
+    http.obtener.mockResolvedValueOnce([{ id: 'e', tipo: 'experto' }, { id: 'g', tipo: 'gail' }, { id: 'b', tipo: 'bc' }]);
+    expect(await api.expertos('cartpole')).toEqual([{ id: 'e', tipo: 'experto' }]);
+    expect(http.obtener).toHaveBeenLastCalledWith('/biblioteca/modelos', { parametros: { entorno: 'cartpole' } });
   });
 
   it('deja pasar los errores del servidor', async () => {

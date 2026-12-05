@@ -1,7 +1,9 @@
 """Etapas del experimento, que encadenan run.py y los scripts.
 
-Experto y datos solo los usa el smoke (y sus scripts): el experimento real
-parte de los datos congelados de la configuración (datos.*).
+El experimento real parte de los datos congelados de la configuración (datos.*),
+que se descargan de W&B. Sin acceso a W&B, run.py --datos-propios genera en local
+un experto y sus demostraciones con las mismas funciones (preparar_datos_propios),
+y el smoke hace lo mismo en una carpeta temporal.
 """
 
 from __future__ import annotations
@@ -32,6 +34,14 @@ from src.utils.tracking import (abrir_run, comprobar_wandb, descargar_artefacto,
                                 nombre_artefacto, nombre_run, registrar_resumen,
                                 subir_artefacto, terminar_run, usar_artefacto)
 from src.utils.validacion import es_entero_positivo
+
+# De dónde salen el experto y las demostraciones de un experimento (evaluacion.json).
+ORIGENES_DATOS = ("congelados", "propios", "smoke")
+# Carpeta de los datos propios dentro de checkpoints/expertos/<entorno>/ y
+# data/demostraciones/<entorno>/, junto a la de los congelados.
+CARPETA_PROPIOS = "propio"
+# Resultados de la evaluación dentro de la carpeta del experimento.
+ARCHIVO_EVALUACION = "evaluacion.json"
 
 
 def entrenar_y_guardar_experto(cfg: dict, salida: Path, grupo: str) -> dict[str, Any]:
@@ -258,7 +268,8 @@ def _registrar_comparacion(run: Any, cfg: dict, agentes: Sequence[dict[str, Any]
 
 
 def evaluar_y_guardar(cfg: dict, agentes: Sequence[dict[str, Any]], huella: str | None,
-                      salida: Path, grupo: str) -> list[dict[str, Any]]:
+                      salida: Path, grupo: str,
+                      origen_datos: str | None = None) -> list[dict[str, Any]]:
     """Evalúa agentes en procesos y registra JSON y comparación con el protocolo común.
 
     La cantidad de procesos es experimento.procesos, igual que en los barridos;
@@ -270,6 +281,8 @@ def evaluar_y_guardar(cfg: dict, agentes: Sequence[dict[str, Any]], huella: str 
         huella: Huella del NPZ compartido por BC y GAIL.
         salida: Archivo JSON nuevo para la evaluación.
         grupo: Grupo compartido de W&B.
+        origen_datos: De dónde salen el experto y las demostraciones (uno de
+            ORIGENES_DATOS), o None si no se sabe (al volver a evaluar).
 
     Returns:
         Una fila de resultados por agente, con ruta, retornos y longitudes.
@@ -286,6 +299,8 @@ def evaluar_y_guardar(cfg: dict, agentes: Sequence[dict[str, Any]], huella: str 
         raise ValueError("experimento.procesos debe ser un entero positivo")
     if not agentes:
         raise ValueError("no hay agentes para evaluar")
+    if origen_datos is not None and origen_datos not in ORIGENES_DATOS:
+        raise ValueError(f"origen_datos debe ser uno de {ORIGENES_DATOS}, no {origen_datos!r}")
     inicio = time.perf_counter()
     run = abrir_run(cfg, grupo=grupo, job_type="comparacion",
                     nombre=nombre_run(cfg, "comparacion"),
@@ -294,7 +309,8 @@ def evaluar_y_guardar(cfg: dict, agentes: Sequence[dict[str, Any]], huella: str 
         resultados = _evaluar_en_procesos(cfg, agentes, int(procesos))
         segundos = time.perf_counter() - inicio
         texto = json.dumps({"entorno": cfg["entorno"]["id"], "protocolo": protocolo,
-                            "huella_dataset": huella, "segundos": segundos,
+                            "huella_dataset": huella, "origen_datos": origen_datos,
+                            "segundos": segundos,
                             "codigo": estado_git(), "entorno_ejecucion": versiones_y_hardware(),
                             "resultados": resultados}, ensure_ascii=False, indent=2,
                            allow_nan=False, default=a_json)
@@ -305,7 +321,7 @@ def evaluar_y_guardar(cfg: dict, agentes: Sequence[dict[str, Any]], huella: str 
         registrar_resumen(run, {"entorno": cfg["entorno"]["id"],
                                 "episodios": protocolo["episodios"],
                                 "semilla": protocolo["semilla"], "segundos": segundos,
-                                "huella_dataset": huella})
+                                "huella_dataset": huella, "origen_datos": origen_datos})
         subir_artefacto(run, f"comparacion-{cfg['entorno']['id']}", "comparacion",
                         [salida], {"grupo": grupo, "huella_dataset": huella})
     except BaseException as error:
@@ -383,6 +399,106 @@ def obtener_datos_congelados(cfg: dict, datos: Path, experto: Path) -> None:
                                descargar_artefacto(cfg, nombre, temporal))
 
 
+def rutas_datos_propios(entorno: str) -> tuple[Path, Path]:
+    """Carpetas por defecto del experto y de las demostraciones propias de un entorno.
+
+    Args:
+        entorno: Clave del perfil (cartpole, mountaincar...).
+
+    Returns:
+        ``(experto, datos)``: checkpoints/expertos/<entorno>/propio y
+        data/demostraciones/<entorno>/propio, relativas a la raíz del proyecto.
+    """
+    return (Path("checkpoints") / "expertos" / entorno / CARPETA_PROPIOS,
+            Path("data") / "demostraciones" / entorno / CARPETA_PROPIOS)
+
+
+def _con_contenido(carpeta: Path) -> bool:
+    """Si la carpeta existe y tiene algo dentro."""
+    return carpeta.is_dir() and any(carpeta.iterdir())
+
+
+def comprobar_datos_propios(cfg: dict, datos: Path, experto: Path) -> str:
+    """Comprueba que unas demostraciones propias son de ese experto y de ese entorno.
+
+    A diferencia de comprobar_datos_congelados, no las compara con las huellas
+    del perfil: un experto entrenado en otra máquina tiene pesos algo distintos.
+    Comprueba que los splits citan el NPZ, que el NPZ se grabó con ese mismo
+    modelo.zip y que el experto es del entorno de la configuración.
+
+    Args:
+        cfg: Configuración resuelta del entorno.
+        datos: Carpeta con demostraciones.npz y splits.json.
+        experto: Carpeta con modelo.zip y experto.json.
+
+    Returns:
+        La huella de las partidas.
+
+    Raises:
+        OSError: Si falta algún archivo.
+        ValueError: Si los splits no son de ese NPZ, las demostraciones no se grabaron
+            con ese experto o el experto es de otro entorno.
+    """
+    datos, experto = Path(datos), Path(experto)
+    _, metadatos_experto = cargar_politica_experto(experto, cfg)
+    trayectorias, metadatos = cargar_demostraciones(datos / ARCHIVO_DEMOSTRACIONES,
+                                                    *espacios_entorno(cfg))
+    cargar_splits(datos / ARCHIVO_SPLITS, huella_archivo(datos / ARCHIVO_DEMOSTRACIONES),
+                  [t.id_episodio for t in trayectorias])
+    huella_experto = metadatos_experto["experto"]["huella_modelo"]
+    if metadatos.get("experto", {}).get("huella_modelo") != huella_experto:
+        raise ValueError(f"las demostraciones de {datos} no se grabaron con el experto de "
+                         f"{experto}; borra {datos} para grabarlas otra vez con ese experto")
+    return huella_partidas(trayectorias)
+
+
+def preparar_datos_propios(cfg: dict, datos: Path, experto: Path,
+                           grupo: str) -> dict[str, Any]:
+    """Genera o reutiliza en local un experto y sus demostraciones (run.py --datos-propios).
+
+    Sirve para ejecutar el experimento sin acceso a los datos congelados de W&B.
+    Usa las mismas funciones y semillas que generaron los congelados: si experto no
+    tiene contenido, lo entrena con la configuración del perfil; si datos no tiene
+    contenido, graba las demostraciones con ese experto. Lo que ya existe se
+    reutiliza tras comprobarlo con comprobar_datos_propios. Para regenerar algo,
+    se borra su carpeta. Usa los hilos de PyTorch que tenga el proceso: run.py la
+    llama con los de por defecto, como los scripts que generaron los congelados.
+
+    Args:
+        cfg: Configuración resuelta del entorno.
+        datos: Carpeta de las demostraciones (se crea si no existe).
+        experto: Carpeta del experto (se crea si no existe).
+        grupo: Grupo compartido de W&B.
+
+    Returns:
+        ``experto_nuevo`` y ``datos_nuevos`` (si se generaron ahora),
+        ``huella_partidas`` y ``coincide_con_congelado``: si las partidas son las
+        congeladas del perfil (None si el perfil no tiene datos congelados).
+
+    Raises:
+        OSError: Si falta algún archivo o no se puede guardar.
+        ValueError: Si hay demostraciones sin su experto, no son de ese experto o la
+            configuración no es válida.
+    """
+    datos, experto = Path(datos), Path(experto)
+    experto_nuevo = not _con_contenido(experto)
+    if experto_nuevo and _con_contenido(datos):
+        raise ValueError(f"{datos} tiene demostraciones pero falta su experto en {experto}; "
+                         f"borra {datos} para generar los dos de nuevo")
+    if experto_nuevo:
+        entrenar_y_guardar_experto(cfg, experto, grupo)
+    datos_nuevos = not _con_contenido(datos)
+    if datos_nuevos:
+        generar_y_registrar_datos(cfg, experto, datos, grupo)
+    huella = comprobar_datos_propios(cfg, datos, experto)
+    try:
+        coincide = huella == dato_congelado(cfg, "huella_partidas")
+    except ValueError:
+        coincide = None
+    return {"experto_nuevo": experto_nuevo, "datos_nuevos": datos_nuevos,
+            "huella_partidas": huella, "coincide_con_congelado": coincide}
+
+
 def evaluar_agente_guardado(cfg: dict, metodo: str, ruta: Path | None) -> dict[str, Any]:
     """Carga un agente desde su ruta y lo evalúa con evaluar_final (una tarea del reparto).
 
@@ -427,8 +543,32 @@ def imprimir_resultados(resultados: Sequence[dict[str, Any]]) -> None:
               f"(longitud {resultado['longitud_media']:.1f})")
 
 
+def comprobar_experimento(cfg: dict, carpeta: Path) -> None:
+    """Comprueba, antes de entrenar nada, la configuración y la salida del experimento.
+
+    Es lo primero que hace ejecutar_experimento; run.py --datos-propios lo llama
+    además antes de generar el experto y las demostraciones, que pueden tardar horas.
+
+    Args:
+        cfg: Configuración resuelta del entorno.
+        carpeta: Carpeta de salida del experimento.
+
+    Raises:
+        ValueError: Si la configuración de BC, GAIL o la evaluación no es válida.
+        FileExistsError: Si bc/ o gail/ ya tienen contenido o evaluacion.json existe.
+    """
+    METODO_BC.comprobar_config(cfg)
+    METODO_GAIL.comprobar_config(cfg)
+    config_evaluacion(cfg)
+    carpeta = Path(carpeta)
+    for metodo in ("bc", "gail"):
+        comprobar_directorio_libre(carpeta / metodo)
+    if (carpeta / ARCHIVO_EVALUACION).exists():
+        raise FileExistsError(f"{carpeta / ARCHIVO_EVALUACION} ya existe; no se sobrescribe")
+
+
 def ejecutar_experimento(cfg: dict, datos: Path, experto: Path, carpeta: Path,
-                         grupo: str) -> dict[str, Any]:
+                         grupo: str, origen_datos: str | None = None) -> dict[str, Any]:
     """Ejecuta los barridos BC y GAIL y evalúa todos los agentes.
 
     Args:
@@ -437,6 +577,8 @@ def ejecutar_experimento(cfg: dict, datos: Path, experto: Path, carpeta: Path,
         experto: Carpeta del experto guardado.
         carpeta: Carpeta nueva de salida.
         grupo: Grupo compartido de W&B.
+        origen_datos: De dónde salen experto y datos (ORIGENES_DATOS); se guarda en
+            evaluacion.json y en el resumen de W&B.
 
     Returns:
         Diccionario con resultados y fallos. Si falla un modelo, no compara agentes.
@@ -446,16 +588,15 @@ def ejecutar_experimento(cfg: dict, datos: Path, experto: Path, carpeta: Path,
         OSError: Si faltan datos o modelos.
         ValueError: Si la configuración (también evaluacion) o los splits no son válidos.
     """
-    METODO_BC.comprobar_config(cfg)
-    METODO_GAIL.comprobar_config(cfg)
-    config_evaluacion(cfg)
+    comprobar_experimento(cfg, carpeta)
     carpeta = Path(carpeta)
     fallos = [("bc", *t) for t in barrer(METODO_BC, cfg, datos, carpeta / "bc", grupo)]
     fallos += [("gail", *t) for t in barrer(METODO_GAIL, cfg, datos, carpeta / "gail", grupo)]
     if fallos:
         return {"resultados": [], "fallos": fallos}
     agentes, huella = cargar_agentes(cfg, experto, carpeta / "bc", carpeta / "gail")
-    resultados = evaluar_y_guardar(cfg, agentes, huella, carpeta / "evaluacion.json", grupo)
+    resultados = evaluar_y_guardar(cfg, agentes, huella, carpeta / ARCHIVO_EVALUACION, grupo,
+                                   origen_datos)
     return {"resultados": resultados, "fallos": []}
 
 

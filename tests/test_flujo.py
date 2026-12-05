@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 import torch
 import yaml
 
-from src.training.flujo import (comprobar_datos_congelados, ejecutar_experimento,
-                                evaluar_carpeta,
-                                generar_y_registrar_datos, obtener_datos_congelados,
-                                entrenar_y_guardar_experto)
+from src.training.flujo import (ORIGENES_DATOS, comprobar_datos_congelados,
+                                comprobar_datos_propios, ejecutar_experimento,
+                                evaluar_carpeta, generar_y_registrar_datos,
+                                obtener_datos_congelados, entrenar_y_guardar_experto,
+                                preparar_datos_propios, rutas_datos_propios)
 from src.training.trpo import huella_politica
 from src.utils.configuracion import DATOS_PENDIENTES, resolver_configuracion
 
@@ -247,3 +249,113 @@ def test_marca_de_tiempo_es_la_fecha_y_hora_actuales_ordenables():
     assert antes <= datetime.strptime(marca, "%Y%m%d-%H%M%S") <= despues
     assert len(marca) == 15 and marca[8] == "-"
 
+
+# --- Datos propios (run.py --datos-propios) -----------------------------------------
+
+def test_rutas_datos_propios_van_junto_a_las_congeladas():
+    cfg = _cfg()
+    experto, datos = rutas_datos_propios("cartpole")
+    assert experto == Path("checkpoints/expertos/cartpole/propio")
+    assert datos == Path("data/demostraciones/cartpole/propio")
+    assert experto.parent == Path(cfg["datos"]["experto"]).parent
+    assert datos.parent == Path(cfg["datos"]["demostraciones"]).parent
+
+
+def test_preparar_datos_propios_genera_y_despues_reutiliza(tmp_path):
+    cfg = _cfg()
+    torch.set_num_threads(1)
+    experto, datos = tmp_path / "experto", tmp_path / "datos"
+    primero = preparar_datos_propios(cfg, datos, experto, "test")
+    assert primero["experto_nuevo"] and primero["datos_nuevos"]
+    # Con los tamaños del smoke, las partidas no son las congeladas del perfil.
+    assert primero["coincide_con_congelado"] is False
+    archivos = {r: r.read_bytes() for r in (*experto.iterdir(), *datos.iterdir())}
+    segundo = preparar_datos_propios(cfg, datos, experto, "test")
+    assert segundo == {**primero, "experto_nuevo": False, "datos_nuevos": False}
+    assert {r: r.read_bytes() for r in archivos} == archivos
+    assert comprobar_datos_propios(cfg, datos, experto) == primero["huella_partidas"]
+
+
+def test_preparar_datos_propios_sabe_si_son_las_congeladas(tmp_path):
+    cfg = _cfg()
+    torch.set_num_threads(1)
+    experto, datos = tmp_path / "experto", tmp_path / "datos"
+    huella = preparar_datos_propios(cfg, datos, experto, "test")["huella_partidas"]
+    cfg["datos"]["huella_partidas"] = huella
+    assert preparar_datos_propios(cfg, datos, experto, "test")["coincide_con_congelado"]
+    cfg["datos"]["huella_partidas"] = DATOS_PENDIENTES
+    assert preparar_datos_propios(cfg, datos, experto,
+                                  "test")["coincide_con_congelado"] is None
+
+
+def test_preparar_datos_propios_graba_solo_lo_que_falta(tmp_path):
+    cfg = _cfg()
+    torch.set_num_threads(1)
+    experto, datos = tmp_path / "experto", tmp_path / "datos"
+    entrenar_y_guardar_experto(cfg, experto, "test")
+    modelo = (experto / "modelo.zip").read_bytes()
+    datos.mkdir()  # una carpeta vacía cuenta como que falta
+    resultado = preparar_datos_propios(cfg, datos, experto, "test")
+    assert not resultado["experto_nuevo"] and resultado["datos_nuevos"]
+    assert (experto / "modelo.zip").read_bytes() == modelo
+
+
+def test_preparar_datos_propios_rechaza_demostraciones_sin_su_experto(tmp_path):
+    cfg = _cfg()
+    torch.set_num_threads(1)
+    experto, datos = tmp_path / "experto", tmp_path / "datos"
+    preparar_datos_propios(cfg, datos, experto, "test")
+    shutil.rmtree(experto)
+    with pytest.raises(ValueError, match="falta su experto"):
+        preparar_datos_propios(cfg, datos, experto, "test")
+    assert not experto.exists()
+
+
+def test_preparar_datos_propios_rechaza_demostraciones_de_otro_experto(tmp_path):
+    cfg = _cfg()
+    torch.set_num_threads(1)
+    preparar_datos_propios(cfg, tmp_path / "datos_a", tmp_path / "experto_a", "test")
+    otro = copy.deepcopy(cfg)
+    otro["experto"]["semilla"] += 1
+    entrenar_y_guardar_experto(otro, tmp_path / "experto_b", "test")
+    with pytest.raises(ValueError, match="no se grabaron con el experto"):
+        preparar_datos_propios(cfg, tmp_path / "datos_a", tmp_path / "experto_b", "test")
+
+
+def test_comprobar_datos_propios_rechaza_splits_de_otro_npz_y_archivos_que_faltan(tmp_path):
+    cfg = _cfg()
+    torch.set_num_threads(1)
+    experto, datos = tmp_path / "experto", tmp_path / "datos"
+    preparar_datos_propios(cfg, datos, experto, "test")
+    copia = tmp_path / "copia"
+    shutil.copytree(datos, copia)
+    splits = json.loads((copia / "splits.json").read_text(encoding="utf-8"))
+    splits["huella_dataset"] = "0" * 64
+    (copia / "splits.json").write_text(json.dumps(splits), encoding="utf-8")
+    with pytest.raises(ValueError):
+        comprobar_datos_propios(cfg, copia, experto)
+    (copia / "splits.json").unlink()
+    with pytest.raises(OSError):
+        comprobar_datos_propios(cfg, copia, experto)
+    with pytest.raises(OSError):
+        comprobar_datos_propios(cfg, datos, tmp_path / "no-existe")
+
+
+@pytest.mark.parametrize("origen", [*ORIGENES_DATOS, None])
+def test_ejecutar_experimento_guarda_el_origen_de_los_datos(tmp_path, origen):
+    cfg, experto, datos = _preparar(tmp_path)
+    resultado = ejecutar_experimento(cfg, datos, experto, tmp_path / "run", "test", origen)
+    assert resultado["fallos"] == []
+    guardado = json.loads((tmp_path / "run" / "evaluacion.json").read_text(encoding="utf-8"))
+    assert guardado["origen_datos"] == origen
+
+
+def test_evaluar_y_guardar_rechaza_un_origen_de_datos_desconocido(tmp_path):
+    from src.training.flujo import evaluar_y_guardar
+
+    cfg = {"evaluacion": {"episodios": 1, "semilla": 0, "determinista": True},
+           "experimento": {"procesos": 1}}
+    agentes = [{"metodo": "aleatorio"}]
+    with pytest.raises(ValueError, match="origen_datos"):
+        evaluar_y_guardar(cfg, agentes, None, tmp_path / "evaluacion.json", "test", "otro")
+    assert not (tmp_path / "evaluacion.json").exists()

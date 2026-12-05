@@ -69,6 +69,46 @@ afterEach(() => {
 });
 
 describe('Jugar tú', () => {
+  it('la repetición de una tecla que sigue pulsada no da por empezada la partida siguiente', async () => {
+    // Regresión: la marcaba como empezada sin mandar nada y el servidor seguía esperando.
+    const { api, ordenes } = apiEspia();
+    await montar('cartpole', api);
+    await usuario.click(boton('Iniciar sesión'));
+    await avanzar(100);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await avanzar(2100);
+    expect(contador('Partida')).toBe(2);
+    const antes = ordenes.length;
+    fireEvent.keyDown(window, { key: 'ArrowRight', repeat: true });
+    await avanzar(500);
+    expect(ordenes.slice(antes)).toEqual([]);
+    expect(screen.getByRole('status')).toHaveTextContent('Esperando para empezar');
+    expect(boton('Empezar partida')).toBeInTheDocument();
+    // Cualquier otra tecla la sigue empezando, con la flecha aún pulsada.
+    fireEvent.keyDown(window, { key: 'x' });
+    await avanzar(100);
+    expect(ordenes.slice(antes)).toEqual(['empezar']);
+    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
+  });
+
+  it('soltar una de dos teclas pulsadas manda la otra y empieza la partida que espera', async () => {
+    const { api, ordenes, acciones } = apiEspia();
+    await montar('cartpole', api);
+    await usuario.click(boton('Iniciar sesión'));
+    await avanzar(100);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await avanzar(2100);
+    expect(contador('Partida')).toBe(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Esperando para empezar');
+    const antes = ordenes.length;
+    fireEvent.keyUp(window, { key: 'ArrowLeft' });
+    await avanzar(100);
+    expect(ordenes.slice(antes)).toEqual(['accion']);
+    expect(acciones.at(-1)).toBe(1);
+    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
+  });
+
   it('juega a CartPole con el teclado, revisa y guarda partidas enteras', async () => {
     const { api, acciones } = apiEspia();
     const ocupado = vi.fn();
@@ -218,7 +258,119 @@ describe('Jugar tú', () => {
   });
 });
 
+describe('salir con partidas por revisar', () => {
+  async function enRevision(api) {
+    const vista = render(<ExplorarGenerar entorno="cartpole" api={api} />);
+    await avanzar(0);
+    await usuario.click(boton('Iniciar sesión'));
+    await avanzar(100);
+    await jugarPartida();
+    await usuario.click(boton('Finalizar'));
+    await avanzar(500);
+    expect(boton('Descartar sesión')).toBeInTheDocument();
+    return vista;
+  }
+  const salir = (tipo) => {
+    const evento = new Event(tipo, { cancelable: true });
+    window.dispatchEvent(evento);
+    return evento;
+  };
+
+  it('pide confirmación y, si se sale, descarta la sesión aunque se cierre la página', async () => {
+    const { api } = apiEspia();
+    await enRevision(api);
+    expect(salir('beforeunload').defaultPrevented).toBe(true);
+    salir('pagehide');
+    const { id } = await api.crearSesion.mock.results[0].value;
+    expect(api.descartar).toHaveBeenCalledExactlyOnceWith(id, { alSalir: true });
+  });
+
+  it('sin partidas por revisar no pide nada', async () => {
+    const { api } = apiEspia();
+    await montar('cartpole', api);
+    expect(salir('beforeunload').defaultPrevented).toBe(false);
+    await usuario.click(boton('Iniciar sesión'));
+    await avanzar(100);
+    // Jugando, cerrar la página cierra el WebSocket y el servidor ya la descarta.
+    expect(salir('beforeunload').defaultPrevented).toBe(false);
+    salir('pagehide');
+    expect(api.descartar).not.toHaveBeenCalled();
+  });
+
+  it('tras guardar o descartar ya no pide nada', async () => {
+    const { api } = apiEspia();
+    await enRevision(api);
+    await usuario.click(boton('Descartar sesión'));
+    expect(api.descartar).toHaveBeenCalledOnce();
+    expect(salir('beforeunload').defaultPrevented).toBe(false);
+    salir('pagehide');
+    expect(api.descartar).toHaveBeenCalledOnce();
+  });
+
+  it('desmontar el panel en la revisión descarta la sesión', async () => {
+    const { api } = apiEspia();
+    const vista = await enRevision(api);
+    vista.unmount();
+    expect(api.descartar).toHaveBeenCalledExactlyOnceWith(expect.any(String), { alSalir: true });
+  });
+});
+
 describe('Ver agente', () => {
+  it('deja elegir el experto y la semilla, y sin elegir usa los de por defecto', async () => {
+    const { api } = apiEspia();
+    await montar('reacher', api);
+    const selector = screen.getByRole('combobox', { name: 'Experto' });
+    expect([...selector.options].map((o) => o.textContent))
+      .toEqual(['Por defecto (el congelado)', 'Experto congelado · Reacher']);
+    expect(screen.getByRole('textbox', { name: 'Semilla' })).toHaveAttribute('placeholder', expect.stringMatching(/^\d+ \(del perfil\)$/));
+    await usuario.click(boton('Ver al experto'));
+    expect(api.crearSesion).toHaveBeenLastCalledWith({ entorno: 'reacher', modo: 'experto', partidas: 30, vista: true });
+    await usuario.click(boton('Finalizar'));
+    await avanzar(500);
+    fireEvent.change(selector, { target: { value: 'experto-reacher' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Semilla' }), { target: { value: '7' } });
+    await usuario.click(boton('Ver al experto'));
+    expect(api.crearSesion).toHaveBeenLastCalledWith({ entorno: 'reacher', modo: 'experto', partidas: 30,
+      experto: 'experto-reacher', semilla: 7, vista: true });
+  });
+
+  it('un experto no válido sale desactivado con su motivo', async () => {
+    const { api } = apiEspia();
+    api.expertos = async () => [{ id: 'roto', nombre: 'Roto', tipo: 'experto', valido: false, motivo: 'falta modelo.zip' }];
+    await montar('reacher', api);
+    const opcion = screen.getByRole('option', { name: 'Roto (no válido: falta modelo.zip)' });
+    expect(opcion).toBeDisabled();
+  });
+
+  it('si no carga la lista de expertos lo dice y deja ver el de por defecto', async () => {
+    const { api } = apiEspia();
+    api.expertos = async () => {
+      throw new Error('sin red');
+    };
+    await montar('reacher', api);
+    expect(screen.getByText(/No se pudo cargar la lista de expertos \(sin red\)/)).toBeInTheDocument();
+    await usuario.click(boton('Ver al experto'));
+    expect(api.crearSesion).toHaveBeenCalledOnce();
+  });
+
+  it.each(['-1', '1.5', 'siete', '9007199254740993'])('una semilla «%s» no deja empezar', async (texto) => {
+    const { api } = apiEspia();
+    await montar('reacher', api);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Semilla' }), { target: { value: texto } });
+    await usuario.click(boton('Ver al experto'));
+    expect(api.crearSesion).not.toHaveBeenCalled();
+    expect(screen.getByText('Escribe un número entero, 0 o más, o déjalo vacío.')).toBeInTheDocument();
+  });
+
+  it('a mano también se puede pedir la semilla', async () => {
+    const { api } = apiEspia();
+    await montar('cartpole', api);
+    expect(screen.queryByRole('combobox', { name: 'Experto' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Semilla' }), { target: { value: '0' } });
+    await usuario.click(boton('Iniciar sesión'));
+    expect(api.crearSesion).toHaveBeenLastCalledWith({ entorno: 'cartpole', modo: 'manual', semilla: 0 });
+  });
+
   it('en Reacher solo se puede ver al experto, con las partidas del perfil', async () => {
     const { api } = apiEspia();
     await montar('reacher', api);
@@ -304,7 +456,7 @@ describe('errores del backend', () => {
     const { api } = apiEspia();
     api.crearSesion.mockRejectedValueOnce(new ErrorApi('No hay un experto congelado', { estado: 422 }));
     render(<ExplorarGenerar entorno="cartpole" api={api}
-      apiEntrenamiento={{ ajustes: () => new Promise(() => {}), cortados: async () => [] }} />);
+      apiEntrenamiento={{ ajustes: () => new Promise(() => {}), cortados: async () => [], enMarcha: async () => [] }} />);
     await avanzar(0);
     await usuario.click(boton('Ver agente'));
     await usuario.click(boton('Ver al experto'));

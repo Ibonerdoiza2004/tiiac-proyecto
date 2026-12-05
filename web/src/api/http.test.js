@@ -112,6 +112,14 @@ describe('crearClienteHttp', () => {
     expect(JSON.parse(init.body)).toEqual(cuerpo);
   });
 
+  it('alSalir pide keepalive para que la petición siga al cerrar la página', async () => {
+    const { fetch, cliente } = clienteCon(respuesta(undefined, { estado: 204 }), respuesta(undefined, { estado: 204 }));
+    await cliente.borrar('/sesiones/s1', { alSalir: true });
+    await cliente.borrar('/sesiones/s1');
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'DELETE', keepalive: true });
+    expect(fetch.mock.calls[1][1]).not.toHaveProperty('keepalive');
+  });
+
   it('enviar sin cuerpo no manda Content-Type', async () => {
     const { fetch, cliente } = clienteCon(respuesta(undefined, { estado: 204 }));
     await expect(cliente.enviar('/trabajos/3/pausar')).resolves.toBeNull();

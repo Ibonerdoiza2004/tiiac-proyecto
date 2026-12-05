@@ -14,6 +14,7 @@ import io
 import json
 import math
 import re
+import shutil
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -1004,6 +1005,13 @@ def _script():
     return modulo
 
 
+# Dentro de la imagen de Docker no hay git ni .git (el commit llega por variables).
+requiere_git = pytest.mark.skipif(
+    shutil.which("git") is None or not (RAIZ / ".git").exists(),
+    reason="sin git o sin repositorio, como dentro de la imagen de Docker")
+
+
+@requiere_git
 def test_estado_git_da_el_commit_actual_y_los_cambios():
     import subprocess
     estado = procedencia.estado_git()
@@ -1024,13 +1032,60 @@ def test_estado_git_sin_git_no_falla(error, monkeypatch):
             raise subprocess.CalledProcessError(128, args[0])
         raise error
     monkeypatch.setattr(procedencia.subprocess, "run", falla)
+    monkeypatch.delenv(procedencia.VARIABLE_COMMIT, raising=False)
+    monkeypatch.delenv(procedencia.VARIABLE_CAMBIOS, raising=False)
     assert procedencia.estado_git() == {"commit": None, "cambios_sin_commit": None}
+
+
+COMMIT_DE_PRUEBA = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize("commit,cambios,esperado", [
+    (COMMIT_DE_PRUEBA, "false", {"commit": COMMIT_DE_PRUEBA, "cambios_sin_commit": False}),
+    (COMMIT_DE_PRUEBA, "true", {"commit": COMMIT_DE_PRUEBA, "cambios_sin_commit": True}),
+    (f" {COMMIT_DE_PRUEBA}\n", " true\n",
+     {"commit": COMMIT_DE_PRUEBA, "cambios_sin_commit": True}),
+    # Cambios que no se entienden o que faltan: el commit vale, los cambios no se saben.
+    (COMMIT_DE_PRUEBA, None, {"commit": COMMIT_DE_PRUEBA, "cambios_sin_commit": None}),
+    (COMMIT_DE_PRUEBA, "", {"commit": COMMIT_DE_PRUEBA, "cambios_sin_commit": None}),
+    (COMMIT_DE_PRUEBA, "1", {"commit": COMMIT_DE_PRUEBA, "cambios_sin_commit": None}),
+    (COMMIT_DE_PRUEBA, "True", {"commit": COMMIT_DE_PRUEBA, "cambios_sin_commit": None}),
+    # Commits que no valen (vacío, corto, largo, mayúsculas, no hexadecimal): nada.
+    (None, "false", {"commit": None, "cambios_sin_commit": None}),
+    ("", "false", {"commit": None, "cambios_sin_commit": None}),
+    (COMMIT_DE_PRUEBA[:-1], "false", {"commit": None, "cambios_sin_commit": None}),
+    (COMMIT_DE_PRUEBA + "0", "false", {"commit": None, "cambios_sin_commit": None}),
+    (COMMIT_DE_PRUEBA.upper(), "false", {"commit": None, "cambios_sin_commit": None}),
+    ("g" * 40, "false", {"commit": None, "cambios_sin_commit": None}),
+])
+def test_estado_git_sin_git_usa_las_variables_de_la_imagen(commit, cambios, esperado,
+                                                           monkeypatch):
+    def falla(*args, **kwargs):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(procedencia.subprocess, "run", falla)
+    for variable, valor in ((procedencia.VARIABLE_COMMIT, commit),
+                            (procedencia.VARIABLE_CAMBIOS, cambios)):
+        if valor is None:
+            monkeypatch.delenv(variable, raising=False)
+        else:
+            monkeypatch.setenv(variable, valor)
+    assert procedencia.estado_git() == esperado
+
+
+@requiere_git
+def test_estado_git_con_git_no_mira_las_variables(monkeypatch):
+    monkeypatch.setenv(procedencia.VARIABLE_COMMIT, COMMIT_DE_PRUEBA)
+    monkeypatch.setenv(procedencia.VARIABLE_CAMBIOS, "true")
+    monkeypatch.delenv("GIT_DIR", raising=False)
+    estado = procedencia.estado_git()
+    assert estado["commit"] != COMMIT_DE_PRUEBA and len(estado["commit"]) == 40
 
 
 @pytest.mark.parametrize("codigo,aviso", [
     ({"commit": "a" * 40, "cambios_sin_commit": False}, None),
     ({"commit": "a" * 40, "cambios_sin_commit": True}, "había cambios sin commit"),
     ({"commit": None, "cambios_sin_commit": None}, "no se pudo leer el commit"),
+    ({"commit": "a" * 40, "cambios_sin_commit": None}, "no se sabe si había cambios"),
 ])
 def test_avisar_estado_git(codigo, aviso, capsys):
     procedencia.avisar_estado_git(codigo)

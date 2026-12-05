@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,12 +19,22 @@ import torch
 # Segundos que se espera a cada orden de git, para no bloquear el guardado si se cuelga.
 ESPERA_GIT = 10
 
+# Variables de entorno con el estado de git cuando no hay repositorio. La imagen de Docker
+# no lleva .git: el commit y si había cambios se fijan al construirla (Dockerfile).
+VARIABLE_COMMIT = "TIIAC_COMMIT"
+VARIABLE_CAMBIOS = "TIIAC_CAMBIOS_SIN_COMMIT"
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_CAMBIOS = {"true": True, "false": False}
+
 
 def estado_git() -> dict[str, Any]:
     """Devuelve el commit del repositorio y si había cambios sin commit.
 
-    Si git no está disponible o esta carpeta no es un repositorio, ambos
-    valores son None en vez de fallar.
+    Primero pregunta a git. Si git no está disponible o esta carpeta no es un
+    repositorio (como dentro de la imagen de Docker), usa las variables de entorno
+    VARIABLE_COMMIT (40 caracteres hexadecimales en minúscula) y VARIABLE_CAMBIOS
+    («true» o «false»). Si tampoco valen, ambos valores son None en vez de fallar;
+    con un commit válido y unos cambios que no se entienden, los cambios son None.
     """
     raiz = Path(__file__).resolve().parents[2]
     try:
@@ -32,15 +44,28 @@ def estado_git() -> dict[str, Any]:
                                  capture_output=True, text=True, check=True,
                                  timeout=ESPERA_GIT).stdout.strip()
     except (OSError, subprocess.SubprocessError):
-        return {"commit": None, "cambios_sin_commit": None}
+        return estado_git_de_entorno()
     return {"commit": commit, "cambios_sin_commit": bool(cambios)}
+
+
+def estado_git_de_entorno() -> dict[str, Any]:
+    """Estado de git según las variables de entorno que fija la imagen de Docker.
+
+    Returns:
+        ``{"commit", "cambios_sin_commit"}``, con None en lo que no está o no vale.
+    """
+    commit = os.environ.get(VARIABLE_COMMIT, "").strip()
+    if not _COMMIT.fullmatch(commit):
+        return {"commit": None, "cambios_sin_commit": None}
+    cambios = os.environ.get(VARIABLE_CAMBIOS, "").strip()
+    return {"commit": commit, "cambios_sin_commit": _CAMBIOS.get(cambios)}
 
 
 def avisar_estado_git(codigo: dict[str, Any]) -> None:
     """Avisa por la salida de errores si el resultado no se puede reproducir desde git.
 
     Es el aviso con el que terminan los scripts que guardan resultados: si no se
-    pudo leer el commit, o si había cambios sin commit al generarlos.
+    pudo leer el commit, si había cambios sin commit al generarlos o si no se sabe.
 
     Args:
         codigo: Lo que devuelve estado_git (o lo que se guardó de él).
@@ -51,6 +76,9 @@ def avisar_estado_git(codigo: dict[str, Any]) -> None:
     elif codigo["cambios_sin_commit"]:
         print("aviso: había cambios sin commit; el resultado no se puede reproducir exactamente "
               "desde el repositorio", file=sys.stderr)
+    elif codigo["cambios_sin_commit"] is None:
+        print("aviso: no se sabe si había cambios sin commit; puede que el resultado no se "
+              "pueda reproducir exactamente desde el repositorio", file=sys.stderr)
 
 
 def versiones_y_hardware() -> dict[str, Any]:

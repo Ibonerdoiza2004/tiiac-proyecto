@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -314,3 +315,22 @@ def test_comprobar_esquemas_valida_contra_el_modelo_de_la_respuesta(monkeypatch)
     monkeypatch.setattr(ajustes, "esquema_ajustes", con_titulo_numerico)
     with pytest.raises(ValueError, match="Formulario de experto en cartpole"):
         ajustes.comprobar_esquemas(CONFIG, DASHBOARD)
+
+
+PERFILES_SIMULADOS = Path(__file__).resolve().parents[1] / "web" / "src" / "simulado" / "perfiles.json"
+
+
+@pytest.mark.parametrize("entorno", [e.value for e in TipoEntorno])
+@pytest.mark.parametrize("metodo", METODOS)
+def test_el_simulado_del_frontend_da_el_mismo_esquema(entorno: str, metodo: str) -> None:
+    """web/src/simulado/perfiles.json (npm run perfiles) es lo que responde la API real.
+
+    Así el formulario que se prueba con el backend simulado es el del real: textos, nivel y
+    rangos de dashboard.yaml, duración y semilla por defecto. Si falla tras cambiar configs/,
+    hay que ejecutar ``npm run perfiles`` en web/.
+    """
+    from src.app.contrato import EsquemaAjustesApi
+
+    simulado = json.loads(PERFILES_SIMULADOS.read_text(encoding="utf-8"))[entorno][metodo]
+    real = EsquemaAjustesApi(**esquema_ajustes(CONFIG, entorno, metodo, DASHBOARD))
+    assert json.loads(real.model_dump_json(exclude_none=True)) == simulado
