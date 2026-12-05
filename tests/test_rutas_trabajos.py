@@ -603,3 +603,21 @@ def test_el_websocket_manda_los_argumentos_publicos(app_y_gestor) -> None:
         estado = ws.receive_json()
     assert estado["tipo"] == "estado"
     assert estado["trabajo"]["argumentos"] == {"partidas": 2}
+
+
+def test_el_error_de_un_trabajo_no_lleva_rutas_del_servidor(app_y_gestor, capfd) -> None:
+    # Regresión: el error era el repr de la excepción de la tarea, con las rutas
+    # absolutas del servidor (por ejemplo, la carpeta .en_curso de la biblioteca).
+    cliente, gestor = app_y_gestor
+    raiz = CONFIG.parents[1]
+    mensaje = (f"en {raiz / 'biblioteca'}/.en_curso/abc, {CONFIG}, {raiz}/src/a.py "
+               f"y {raiz}x/otra")
+    trabajo = gestor.crear("entrenamiento", "tareas_app:fallar", {"mensaje": mensaje})
+    gestor.esperar(trabajo["id"], LIMITE)
+    esperado = ("ValueError('en <biblioteca>/.en_curso/abc, <configs>/default.yaml, "
+                f"<proyecto>/src/a.py y {raiz}x/otra')")
+    assert cliente.get(f"/api/trabajos/{trabajo['id']}").json()["error"] == esperado
+    with cliente.websocket_connect(f"/api/trabajos/{trabajo['id']}") as ws:
+        assert leer(ws)["trabajo"]["error"] == esperado
+    # El texto completo, con las rutas, se queda en el registro del servidor.
+    assert mensaje in capfd.readouterr().err

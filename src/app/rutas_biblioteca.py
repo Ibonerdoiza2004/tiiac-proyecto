@@ -24,7 +24,11 @@ from pydantic import BaseModel, ValidationError
 from src.app.contrato import (DemostracionApi, ElementoBibliotecaApi, PartidaBibliotecaApi,
                               SubconjuntoCrear)
 from src.data.biblioteca import TIPOS_MODELO, Biblioteca
+from src.utils.archivos import ocultar_rutas
 from src.utils.configuracion import TipoEntorno
+
+# Lo que sale en lugar de la ruta de la biblioteca en los mensajes al navegador.
+NOMBRE_BIBLIOTECA = "<biblioteca>"
 
 
 def como_demostracion(elemento: dict[str, Any]) -> dict[str, Any]:
@@ -78,12 +82,7 @@ def sin_ruta_biblioteca(texto: str, biblioteca: Biblioteca) -> str:
         cambia: no dice nada del servidor y sería la palabra «biblioteca» de cualquier
         mensaje.
     """
-    rutas = {str(biblioteca.raiz.resolve())}
-    if biblioteca.raiz.is_absolute():
-        rutas.add(str(biblioteca.raiz))
-    for ruta in sorted(rutas, key=len, reverse=True):
-        texto = texto.replace(ruta, "<biblioteca>")
-    return texto
+    return ocultar_rutas(texto, {biblioteca.raiz: NOMBRE_BIBLIOTECA})
 
 
 def crear_router_biblioteca(biblioteca: Biblioteca) -> APIRouter:

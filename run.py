@@ -93,6 +93,54 @@ def _un_hilo() -> None:
     torch.set_num_threads(1)
 
 
+def _solo_evaluar(args: argparse.Namespace, cfg: dict, grupo: str) -> dict:
+    """Vuelve a evaluar la ejecución de --salida (--solo-evaluar).
+
+    El experto es el de --experto o, si falta, el propio con --datos-propios y el
+    congelado si no.
+    """
+    if args.salida is None:
+        raise ValueError("--solo-evaluar necesita --salida")
+    experto = args.experto or (rutas_datos_propios(args.entorno)[0] if args.datos_propios
+                               else Path(dato_congelado(cfg, "experto")))
+    _un_hilo()
+    return evaluar_carpeta(cfg, args.salida, experto, grupo)
+
+
+def _smoke(cfg: dict, grupo: str) -> dict:
+    """El flujo real en miniatura, con experto, datos y salida en una carpeta temporal."""
+    _un_hilo()
+    with tempfile.TemporaryDirectory() as temporal:
+        carpeta = Path(temporal)
+        experto = carpeta / "experto"
+        datos = carpeta / "datos"
+        entrenar_y_guardar_experto(cfg, experto, grupo)
+        generar_y_registrar_datos(cfg, experto, datos, grupo)
+        return ejecutar_experimento(cfg, datos, experto, carpeta / "run", grupo, "smoke")
+
+
+def _experimento_propio(args: argparse.Namespace, cfg: dict, grupo: str,
+                        salida: Path) -> dict:
+    """El experimento con un experto y demostraciones propios (--datos-propios)."""
+    # Antes de generar el experto y los datos, que pueden tardar horas.
+    comprobar_experimento(cfg, salida)
+    datos, experto = _datos_propios(args, cfg, grupo)
+    _un_hilo()
+    return ejecutar_experimento(cfg, datos, experto, salida, grupo, "propios")
+
+
+def _experimento_congelado(args: argparse.Namespace, cfg: dict, grupo: str,
+                           salida: Path) -> dict:
+    """El experimento con el experto y las demostraciones congelados (y --descargar)."""
+    _un_hilo()
+    datos = args.datos or Path(dato_congelado(cfg, "demostraciones"))
+    experto = args.experto or Path(dato_congelado(cfg, "experto"))
+    if args.descargar:
+        obtener_datos_congelados(cfg, datos, experto)
+    comprobar_datos_congelados(cfg, datos, experto)
+    return ejecutar_experimento(cfg, datos, experto, salida, grupo, "congelados")
+
+
 def _ejecutar(args: argparse.Namespace, cfg: dict, grupo: str) -> dict:
     """Ejecuta el modo pedido (solo evaluar, smoke o experimento) y devuelve su resultado.
 
@@ -105,35 +153,13 @@ def _ejecutar(args: argparse.Namespace, cfg: dict, grupo: str) -> dict:
     if args.datos_propios and args.descargar:
         raise ValueError("--datos-propios y --descargar no se pueden usar juntos")
     if args.solo_evaluar:
-        if args.salida is None:
-            raise ValueError("--solo-evaluar necesita --salida")
-        experto = args.experto or (rutas_datos_propios(args.entorno)[0] if args.datos_propios
-                                   else Path(dato_congelado(cfg, "experto")))
-        _un_hilo()
-        return evaluar_carpeta(cfg, args.salida, experto, grupo)
+        return _solo_evaluar(args, cfg, grupo)
     if args.smoke:
-        _un_hilo()
-        with tempfile.TemporaryDirectory() as temporal:
-            carpeta = Path(temporal)
-            experto = carpeta / "experto"
-            datos = carpeta / "datos"
-            entrenar_y_guardar_experto(cfg, experto, grupo)
-            generar_y_registrar_datos(cfg, experto, datos, grupo)
-            return ejecutar_experimento(cfg, datos, experto, carpeta / "run", grupo, "smoke")
+        return _smoke(cfg, grupo)
     salida = args.salida or Path("checkpoints") / "run" / args.entorno / marca_de_tiempo()
     if args.datos_propios:
-        # Antes de generar el experto y los datos, que pueden tardar horas.
-        comprobar_experimento(cfg, salida)
-        datos, experto = _datos_propios(args, cfg, grupo)
-        _un_hilo()
-        return ejecutar_experimento(cfg, datos, experto, salida, grupo, "propios")
-    _un_hilo()
-    datos = args.datos or Path(dato_congelado(cfg, "demostraciones"))
-    experto = args.experto or Path(dato_congelado(cfg, "experto"))
-    if args.descargar:
-        obtener_datos_congelados(cfg, datos, experto)
-    comprobar_datos_congelados(cfg, datos, experto)
-    return ejecutar_experimento(cfg, datos, experto, salida, grupo, "congelados")
+        return _experimento_propio(args, cfg, grupo, salida)
+    return _experimento_congelado(args, cfg, grupo, salida)
 
 
 def main() -> int:

@@ -619,7 +619,10 @@ la seguía.
 
 Los `argumentos` de un trabajo son los públicos que fija la ruta que lo crea (la petición
 con los valores por defecto ya puestos), no los del trabajador, que llevan rutas internas
-del servidor y no salen de él.
+del servidor y no salen de él. Tampoco el `error` de un trabajo fallido: las rutas de la
+biblioteca, de `configs/` y del proyecto salen como `<biblioteca>`, `<configs>` y
+`<proyecto>`, y el texto completo queda en el registro del servidor (la salida de errores
+de `python -m src.app`, o `task logs` en Docker).
 
 Al pedir un entrenamiento, la API comprueba los ajustes con las mismas reglas que los
 entrenadores (`src/utils/reglas_config.py`), también las que combinan campos, y que el

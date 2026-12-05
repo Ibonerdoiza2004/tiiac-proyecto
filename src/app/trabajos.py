@@ -55,6 +55,7 @@ import multiprocessing
 import os
 import queue
 import signal
+import sys
 import threading
 import time
 import uuid
@@ -63,7 +64,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from multiprocessing.connection import Connection
+from pathlib import Path
 from typing import Any
+
+from src.utils.archivos import ocultar_rutas
 
 # Este módulo no importa NumPy ni PyTorch arriba: el proceso hijo lo importa antes de
 # fijar VARIABLES_UN_HILO, y NumPy lee esas variables al importarse.
@@ -313,6 +317,8 @@ class GestorTrabajos:
         self._cola: deque[str] = deque()
         self._observadores: list[Observador] = []
         self._cerrado = False
+        # Rutas del servidor que no salen en los errores (ocultar_en_errores).
+        self._rutas_ocultas: dict[str | Path, str] = {}
         # al_cancelar que ya tocan (el trabajo ha terminado) y aún no han acabado: cerrar
         # los espera, porque los hilos que los llaman mueren con el proceso de la API.
         self._al_cancelar_pendientes = 0
@@ -321,6 +327,28 @@ class GestorTrabajos:
         self._eventos: queue.SimpleQueue[tuple[str, Evento] | None] = queue.SimpleQueue()
         threading.Thread(target=self._repartir, name="repartidor-trabajos",
                          daemon=True).start()
+
+    def ocultar_en_errores(self, rutas: Mapping[str | Path, str]) -> None:
+        """Rutas del servidor que no salen en el error de los trabajos que fallen.
+
+        El error que ve el navegador (``error`` de TrabajoApi) las lleva cambiadas por
+        su nombre, con ocultar_rutas; el texto completo se escribe en el registro del
+        servidor (la salida de errores). crear_app le da la biblioteca, configs/ y la
+        raíz del proyecto.
+
+        Args:
+            rutas: Cada ruta con el nombre que la sustituye, como ``<biblioteca>``.
+        """
+        with self._cerrojo:
+            self._rutas_ocultas = dict(rutas)
+
+    def _fijar_error(self, trabajo: _Trabajo, texto: str) -> None:
+        """Guarda el error de un trabajo sin rutas del servidor y lo registra entero.
+
+        Con el cerrojo tomado.
+        """
+        print(f"trabajo {trabajo.id} ({trabajo.tipo}) fallido: {texto}", file=sys.stderr)
+        trabajo.error = ocultar_rutas(texto, self._rutas_ocultas)
 
     # --- Consultas ----------------------------------------------------------
 
@@ -568,7 +596,7 @@ class GestorTrabajos:
                 self._arrancar(trabajo)
             except Exception as error:  # noqa: BLE001 - se informa y se sigue con la cola
                 trabajo.estado = EstadoTrabajo.FALLIDO
-                trabajo.error = f"No se pudo arrancar el proceso: {error!r}"
+                self._fijar_error(trabajo, f"No se pudo arrancar el proceso: {error!r}")
                 trabajo.terminado = time.time()
                 self._cerrojo.notify_all()
             self._encolar_estado(trabajo)
@@ -723,10 +751,10 @@ class GestorTrabajos:
                 trabajo.estado, trabajo.resultado = EstadoTrabajo.TERMINADO, resultado
             else:
                 trabajo.estado = EstadoTrabajo.FALLIDO
-                trabajo.error = error or (
+                self._fijar_error(trabajo, error or (
                     "El proceso terminó sin resultado (código de salida "
                     f"{trabajo.codigo_salida}; negativo si lo mató una señal, por "
-                    "ejemplo por falta de memoria)")
+                    "ejemplo por falta de memoria)"))
             trabajo.terminado = time.time()
             trabajo.ordenes.put(None)  # el hilo de órdenes termina
             self._apuntar_al_cancelar(trabajo)
