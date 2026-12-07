@@ -79,7 +79,8 @@ def crear_router_comparar(ruta_config: Path, dashboard: dict[str, Any],
                       **argumentos_vista(dashboard, peticion.entorno.value),
                       "entorno": peticion.entorno.value, "modelos": list(peticion.modelos),
                       "aleatorio": peticion.aleatorio, "partidas": publicos["partidas"],
-                      "semilla": publicos["semilla"], "vista": peticion.vista}
+                      "semilla": publicos["semilla"], "vista": peticion.vista,
+                      "mosaico": dict(dashboard["vista"]["mosaico"])}
         return gestor.crear("comparacion", TAREA_COMPARAR, argumentos, publicos=publicos)
 
     return router

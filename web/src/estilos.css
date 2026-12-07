@@ -519,6 +519,26 @@ button:not(:disabled):hover {
   font-size: 12px;
 }
 
+/* Velocidad del mosaico de Comparar: ×0,5, ×1 y ×2, la elegida resaltada. */
+.velocidades {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.velocidades button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.velocidades button[aria-checked='true'] {
+  color: #fff;
+  font-weight: 600;
+  background: var(--activo);
+}
+
 /* «Actualizar» de las listas: el mismo botón pequeño en Entrenar, Comparar y Biblioteca. */
 .actualizar {
   justify-self: start;

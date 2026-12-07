@@ -35,7 +35,7 @@ test('comparar el experto, un BC y el aleatorio de principio a fin', async ({ pa
   await expect(tabla.getByRole('row').nth(1)).toContainText('Experto congelado');
 });
 
-test('ver las partidas, pausar y finalizar antes de tiempo', async ({ page }) => {
+test('ver las partidas, cambiar la velocidad, pausar y finalizar antes de tiempo', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Entorno' }).selectOption('mountaincar');
   const comparar = region(page);
   await comparar.getByRole('checkbox', { name: /GAIL · 10 partidas/ }).check();
@@ -46,7 +46,14 @@ test('ver las partidas, pausar y finalizar antes de tiempo', async ({ page }) =>
   const imagen = comparar.getByRole('img', { name: 'MountainCar: última imagen de la partida' });
   await expect(imagen).toBeVisible();
   expect(await imagen.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(comparar.getByText(/^Partida \d+ de 50$/)).toBeVisible();
+  const velocidad = comparar.getByRole('radiogroup', { name: 'Velocidad de la vista' });
+  await expect(velocidad.getByRole('radio', { name: '×1' })).toHaveAttribute('aria-checked', 'true');
+  await velocidad.getByRole('radio', { name: '×2' }).click();
+  await expect(velocidad.getByRole('radio', { name: '×2' })).toHaveAttribute('aria-checked', 'true');
+  await expect(comparar.getByRole('alert')).toHaveCount(0);
   await comparar.getByRole('button', { name: 'Pausar' }).click();
+  await expect(velocidad.getByRole('radio', { name: '×0,5' })).toBeDisabled();
   await expect(comparar.getByRole('status')).toHaveText('Pausada');
   await comparar.getByRole('button', { name: 'Finalizar' }).click();
   await expect(comparar.getByRole('status')).toHaveText('Terminada');

@@ -178,7 +178,8 @@ def test_comparar_de_punta_a_punta(app, biblioteca):
                               "calidad_jpeg": 80, "imagen": None, "entorno": "cartpole",
                               "modelos": modelos,
                               "aleatorio": True, "partidas": 2, "semilla": 9000,
-                              "vista": False}, CanalFalso())
+                              "vista": False, "mosaico": {"ancho": 360, "alto": 240}},
+                             CanalFalso())
     assert final["trabajo"]["resultado"] == directo
     # Aparece en la lista de comparaciones con sus argumentos públicos.
     lista = cliente.get("/api/trabajos", params={"tipo": "comparacion"}).json()
@@ -227,13 +228,19 @@ def test_una_comparacion_sin_hueco_espera_en_la_cola(app):
 
 
 def test_usa_la_evaluacion_del_perfil_y_la_vista_del_dashboard(tmp_path, biblioteca):
-    """Con otros valores en configs/: partidas, semilla y calidad salen de ahí."""
+    """Con otros valores en configs/: partidas, semilla, calidad y casilla del mosaico
+    salen de ahí."""
     raiz, ids = biblioteca
     ruta = _configs(tmp_path, raiz)
     _perfil_con(ruta, episodios=3, semilla=77)
     dashboard = ruta.parent / "dashboard.yaml"
-    dashboard.write_text(dashboard.read_text(encoding="utf-8").replace(
-        "calidad_jpeg: 80", "calidad_jpeg: 30"), encoding="utf-8")
+    texto = dashboard.read_text(encoding="utf-8")
+    for antes, despues in [("calidad_jpeg: 80", "calidad_jpeg: 30"),
+                           ("mosaico:\n    ancho: 360\n    alto: 240",
+                            "mosaico:\n    ancho: 200\n    alto: 100")]:
+        assert texto.count(antes) == 1
+        texto = texto.replace(antes, despues)
+    dashboard.write_text(texto, encoding="utf-8")
     gestor = GestorTrabajos(1)
     creados = []
     original = gestor.crear
@@ -259,7 +266,8 @@ def test_usa_la_evaluacion_del_perfil_y_la_vista_del_dashboard(tmp_path, bibliot
     assert argumentos == {"ruta_config": str(ruta), "biblioteca": str(raiz), "calidad_jpeg": 30,
                           "imagen": None, "entorno": "cartpole", "modelos": [ids["bc"]],
                           "aleatorio": True,
-                          "partidas": 3, "semilla": 77, "vista": False}
+                          "partidas": 3, "semilla": 77, "vista": False,
+                          "mosaico": {"ancho": 200, "alto": 100}}
 
 
 def _perfil_con(ruta: Path, **evaluacion) -> None:

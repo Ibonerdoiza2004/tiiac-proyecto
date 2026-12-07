@@ -15,8 +15,11 @@
  * terminada de cada modelo, {modelo, partida, retorno, pasos}, con modelo = id de la
  * biblioteca o «aleatorio» y partida desde 0 (todos juegan la partida i con la misma
  * semilla antes de la i + 1), y al terminar el resultado {partidas, semilla, incompleta,
- * modelos: [{id, retornos}]}, del que la interfaz calcula media y desviación. Órdenes:
- * vista y finalizar (se queda con las rondas completas).
+ * modelos: [{id, retornos}]}, del que la interfaz calcula media y desviación. Con la
+ * vista, todos los modelos se ven a la vez en un mosaico que dibuja el servidor, una
+ * ronda tras otra, y los progresos de cada ronda llegan al acabar de enseñarla. Órdenes:
+ * vista, velocidad ({tipo: 'velocidad', factor}, uno de VELOCIDADES; cambia el ritmo del
+ * mosaico, no lo que se juega) y finalizar (se queda con las rondas completas).
  */
 
 import { crearClienteHttp } from './http.js';
@@ -24,6 +27,11 @@ import { crearApiTrabajos } from './trabajos.js';
 
 /** Id con el que se identifica el agente aleatorio en el progreso y el resultado. */
 export const ALEATORIO = 'aleatorio';
+
+/** Factores de la orden velocidad (VELOCIDADES de src/utils/reglas_config.py). */
+export const VELOCIDADES = Object.freeze([0.5, 1, 2]);
+/** Velocidad con la que empieza una comparación (VELOCIDAD_INICIAL de reglas_config.py). */
+export const VELOCIDAD_INICIAL = 1;
 
 /** Tipos de modelo que se pueden comparar: los de la biblioteca. */
 export { TIPOS_MODELO } from './biblioteca.js';

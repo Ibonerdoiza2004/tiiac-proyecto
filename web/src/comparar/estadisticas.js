@@ -109,27 +109,22 @@ export function partidasCompletas(acumulado, modelos) {
 }
 
 /**
- * Quién está jugando ahora y qué partida: el servidor juega cada partida con todos los
- * modelos en el orden pedido antes de pasar a la siguiente, así que juega el primero de
- * los que menos partidas llevan. Sirve también al reconectar, porque solo mira lo
- * acumulado.
+ * Qué partida se ve en el mosaico: todos los modelos la juegan a la vez y sus progresos
+ * llegan al acabar de enseñarla, así que es la primera que aún no está completa. Sirve
+ * también al reconectar, porque solo mira lo acumulado.
  *
  * @param {Record<string, Record<number, number>>} acumulado
- * @param {string[]} modelos En el orden en que juegan.
+ * @param {string[]} modelos
  * @param {number | null | undefined} total Partidas por modelo; sin él no hay final.
- * @returns {{modelo: string, partida: number} | null} La partida desde 0; null si no hay
- *   modelos o ya han jugado todas.
+ * @returns {number | null} La partida desde 0; null si no hay modelos o ya se han visto
+ *   todas.
  */
-export function enJuego(acumulado, modelos, total) {
+export function partidaEnPantalla(acumulado, modelos, total) {
   if (!modelos.length) {
     return null;
   }
-  const cuentas = modelos.map((m) => Object.keys(acumulado[m] ?? {}).length);
-  const partida = Math.min(...cuentas);
-  if (Number.isInteger(total) && partida >= total) {
-    return null;
-  }
-  return { modelo: modelos[cuentas.indexOf(partida)], partida };
+  const partida = partidasCompletas(acumulado, modelos);
+  return Number.isInteger(total) && partida >= total ? null : partida;
 }
 
 /**

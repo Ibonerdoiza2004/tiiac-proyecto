@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { VELOCIDAD_INICIAL } from '../api/comparar.js';
 import { CIERRE_NO_EXISTE, ESTADOS_FINALES, ESTADOS_TRABAJO } from '../api/trabajos.js';
 import { ESTADOS_CONEXION } from '../api/websocket.js';
 import { acumular, acumularTodo, desdeResultado } from './estadisticas.js';
@@ -32,7 +33,8 @@ const mensajeDe = (error) => (error instanceof Error ? error.message : String(er
 
 /**
  * Una comparación: la crea o sigue una ya creada (también una terminada, para ver su
- * resultado), acumula sus retornos y la pausa, reanuda, finaliza o cambia la vista.
+ * resultado), acumula sus retornos y la pausa, reanuda, finaliza o cambia la vista y su
+ * velocidad.
  *
  * El protocolo de trabajos permite reconectarse: el historial que llega al conectar trae
  * todo lo anterior y se rehace la vista desde él. Si la conexión se cierra antes del
@@ -42,9 +44,12 @@ const mensajeDe = (error) => (error instanceof Error ? error.message : String(er
  * reiniciarse), pasa a INEXISTENTE, sin reconectar.
  *
  * @param {import('../api/comparar.js').ApiComparar} api
- * @returns {object} Estado (fase, trabajo, acumulado, imagen, vista, error, aviso) y acciones
- *   (iniciar, ver, reconectar, pausar, reanudar, cancelar, finalizar, cambiarVista,
- *   nueva).
+ * La velocidad no la dice el servidor: al crear o ver una comparación se supone la
+ * inicial, como la vista se supone la pedida al crearla.
+ *
+ * @returns {object} Estado (fase, trabajo, acumulado, imagen, vista, velocidad, error,
+ *   aviso) y acciones (iniciar, ver, reconectar, pausar, reanudar, cancelar, finalizar,
+ *   cambiarVista, cambiarVelocidad, nueva).
  */
 export default function useComparacion(api) {
   const [fase, setFase] = useState(FASES_COMPARACION.INACTIVA);
@@ -52,6 +57,7 @@ export default function useComparacion(api) {
   const [acumulado, setAcumulado] = useState({});
   const [imagen, setImagen] = useState(null);
   const [vista, setVista] = useState(false);
+  const [velocidad, setVelocidad] = useState(VELOCIDAD_INICIAL);
   const [error, setError] = useState(null);
   const conexion = useRef(null);
   const ultimo = useRef(null);
@@ -147,6 +153,7 @@ export default function useComparacion(api) {
     setImagen(null);
     vistaActiva.current = Boolean(peticion.vista);
     setVista(vistaActiva.current);
+    setVelocidad(VELOCIDAD_INICIAL);
     const control = new AbortController();
     const espera = setTimeout(() => control.abort(), ESPERA_CREAR_MS);
     let nuevo;
@@ -172,6 +179,7 @@ export default function useComparacion(api) {
     // Lo último que se sabe de la vista es lo que se pidió al crearla.
     vistaActiva.current = Boolean(anterior.argumentos?.vista);
     setVista(vistaActiva.current);
+    setVelocidad(VELOCIDAD_INICIAL);
     setAcumulado({});
     setTrabajo(anterior);
     seguir(anterior.id);
@@ -205,6 +213,8 @@ export default function useComparacion(api) {
       setImagen(null);
     }
   }), [ordenar]);
+  const cambiarVelocidad = useCallback((factor) => ordenar(
+    (c) => c.ordenar({ tipo: 'velocidad', factor }), () => setVelocidad(factor)), [ordenar]);
   const finalizar = useCallback(() => ordenar((c) => c.ordenar({ tipo: 'finalizar' }), () => {
     // Si el estado final llegó ya durante el envío, no hay nada que esperar.
     if (ESTADOS_FINALES.has(ultimo.current?.estado)) {
@@ -230,7 +240,8 @@ export default function useComparacion(api) {
     setError(null);
   }, [cerrarConexion]);
 
-  return { fase, trabajo, acumulado, imagen, vista,
+  return { fase, trabajo, acumulado, imagen, vista, velocidad,
     error: AVISOS.has(error) ? null : error, aviso: AVISOS.has(error) ? error : null,
-    iniciar, ver, reconectar, pausar, reanudar, cancelar, finalizar, cambiarVista, nueva };
+    iniciar, ver, reconectar, pausar, reanudar, cancelar, finalizar, cambiarVista,
+    cambiarVelocidad, nueva };
 }

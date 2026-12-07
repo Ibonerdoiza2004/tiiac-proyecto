@@ -516,6 +516,16 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
   });
 
+  it('al ver una terminada con vista no ofrece velocidad ni partida mientras llega su estado', async () => {
+    // Hasta que llega el estado, la fase es «siguiendo», pero ya se sabe que terminó.
+    const terminada = { ...ANTERIOR, estado: 'terminado', resultado: { partidas: 3, semilla: 9000, incompleta: false,
+      modelos: [{ id: 'exp', retornos: [500, 480, 460] }, { id: 'aleatorio', retornos: [20, 10, 30] }] } };
+    await verAnterior(terminada);
+    expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByText(/^Partida \d/)).toBeNull();
+  });
+
   it('una orden que no sale porque el socket ya está cerrado cuenta como desconexión', async () => {
     const { socket } = await enMarcha();
     socket.readyState = 3;
@@ -559,20 +569,74 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     expect(screen.getByRole('img')).toBeInTheDocument();
   });
 
-  it('la vista dice qué modelo juega y qué partida', async () => {
-    // Regresión: con varios modelos no se sabía de quién era la imagen.
+  it('la vista dice qué partida enseña el mosaico', async () => {
+    // Todos juegan a la vez: la partida en pantalla es la primera aún sin completar, porque
+    // sus progresos llegan al acabar de enseñarla.
     const { socket } = await enMarcha({ vista: true });
-    expect(screen.getByText('Juega Experto congelado · partida 1 de 2')).toBeInTheDocument();
+    expect(screen.getByText('Partida 1 de 2')).toBeInTheDocument();
     socket.recibir(progreso('exp', 0, 500));
     await avanzar(0);
-    expect(screen.getByText('Juega Aleatorio · partida 1 de 2')).toBeInTheDocument();
+    expect(screen.getByText('Partida 1 de 2')).toBeInTheDocument();
     socket.recibir(progreso('aleatorio', 0, 20));
     await avanzar(0);
-    expect(screen.getByText('Juega Experto congelado · partida 2 de 2')).toBeInTheDocument();
+    expect(screen.getByText('Partida 2 de 2')).toBeInTheDocument();
     socket.recibir(progreso('exp', 1, 500));
     socket.recibir(progreso('aleatorio', 1, 15));
     await avanzar(0);
-    expect(screen.queryByText(/^Juega /)).toBeNull();
+    expect(screen.queryByText(/^Partida \d/)).toBeNull();
+  });
+
+  it('la vista no pone su rótulo encima del mosaico, que ya nombra cada modelo', async () => {
+    const { socket } = await enMarcha({ vista: true });
+    socket.recibir(new Blob(['x'], { type: 'image/jpeg' }));
+    await avanzar(0);
+    expect(screen.getByRole('img')).toBeInTheDocument();
+    expect(screen.queryByText('Vista del entorno')).toBeNull();
+  });
+
+  it('cambia la velocidad del mosaico en marcha', async () => {
+    const { socket } = await enMarcha({ vista: true });
+    const grupo = screen.getByRole('radiogroup', { name: 'Velocidad de la vista' });
+    const opciones = within(grupo).getAllByRole('radio');
+    expect(opciones.map((o) => o.textContent)).toEqual(['×0,5', '×1', '×2']);
+    expect(within(grupo).getByRole('radio', { name: '×1' })).toBeChecked();
+    await pulsar(within(grupo).getByRole('radio', { name: '×2' }));
+    await pulsar(within(grupo).getByRole('radio', { name: '×0,5' }));
+    expect(socket.enviados).toEqual([{ tipo: 'velocidad', factor: 2 }, { tipo: 'velocidad', factor: 0.5 }]);
+    expect(within(grupo).getByRole('radio', { name: '×0,5' })).toBeChecked();
+    expect(within(grupo).getByRole('radio', { name: '×1' })).not.toBeChecked();
+  });
+
+  it('la velocidad solo se ve con la vista y no se cambia en pausa', async () => {
+    const { socket } = await enMarcha();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    fireEvent.click(casilla('Ver las partidas'));
+    await avanzar(0);
+    expect(screen.getByRole('radiogroup', { name: 'Velocidad de la vista' })).toBeInTheDocument();
+    socket.recibir({ tipo: 'estado', trabajo: { id: 'c1', estado: 'pausado', argumentos: {} } });
+    await avanzar(0);
+    for (const opcion of screen.getAllByRole('radio')) {
+      expect(opcion).toBeDisabled();
+    }
+  });
+
+  it('una comparación nueva empieza a ×1, como en el servidor', async () => {
+    const { socket, sockets } = await enMarcha({ vista: true });
+    await pulsar(screen.getByRole('radio', { name: '×2' }));
+    socket.recibir({ tipo: 'estado', trabajo: { id: 'c1', estado: 'terminado', argumentos: {},
+      resultado: { partidas: 0, semilla: 9000, incompleta: true, modelos: [] } } });
+    await avanzar(0);
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    await pulsar(boton('Nueva comparación'));
+    // El formulario conserva lo elegido (el experto y la vista).
+    expect(casilla(/Ver las partidas mientras compara/)).toBeChecked();
+    await pulsar(boton('Iniciar comparación'));
+    const otro = sockets.at(-1);
+    otro.abrir();
+    otro.recibir({ tipo: 'estado', trabajo: { id: 'c2', estado: 'en_marcha', argumentos: {} } });
+    await avanzar(0);
+    expect(otro).not.toBe(socket);
+    expect(screen.getByRole('radio', { name: '×1' })).toBeChecked();
   });
 
   it('un mensaje desconocido se avisa sin cortar la comparación', async () => {

@@ -22,11 +22,12 @@ jobs:
           pip install -r requirements.txt
 
       # Para dibujar MuJoCo sin pantalla con EGL de Mesa (tests/conftest.py elige EGL
-      # cuando no hay pantalla).
+      # cuando no hay pantalla) y DejaVu Sans para los nombres del mosaico de Comparar.
       - name: Librerías para dibujar sin pantalla
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1-mesa-dri
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1-mesa-dri \
+            fonts-dejavu-core
 
       - name: Tests
         run: python -m pytest tests/ -q

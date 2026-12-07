@@ -575,8 +575,27 @@ def test_una_sesion_acepta_acciones_y_un_entrenamiento_no(app_y_gestor) -> None:
         {"tipo": "finalizar"}]
 
 
+def test_una_comparacion_acepta_la_velocidad_y_un_entrenamiento_no(app_y_gestor) -> None:
+    cliente, gestor = app_y_gestor
+    trabajo = gestor.crear("comparacion", "tareas_app:contar_hasta_orden")["id"]
+    esperar_hasta(lambda: len(gestor.historial(trabajo)) >= 3)
+    with cliente.websocket_connect(f"/api/trabajos/{trabajo}") as ws:
+        leer(ws), leer(ws)
+        ws.send_json({"tipo": "velocidad", "factor": 2})
+        ws.send_json({"tipo": "velocidad", "factor": 3})  # no es una de las admitidas
+        error = leer_hasta(ws, lambda m: m["tipo"] == "error")[-1]
+        assert "tiene que ser uno de 0.5, 1, 2" in error["mensaje"]
+        ws.send_json({"tipo": "velocidad", "factor": 0.5})
+        ws.send_json({"tipo": "finalizar"})
+        resto, _ = leer_hasta_cierre(ws)
+    assert resto[-1]["trabajo"]["resultado"]["ordenes"] == [
+        {"tipo": "velocidad", "factor": 2.0}, {"tipo": "velocidad", "factor": 0.5},
+        {"tipo": "finalizar"}]
+
+
 @pytest.mark.parametrize("orden, mensaje", [
     ({"tipo": "accion", "accion": 1}, "no válida para un trabajo de tipo entrenamiento"),
+    ({"tipo": "velocidad", "factor": 1}, "no válida para un trabajo de tipo entrenamiento"),
     ({"tipo": "vista"}, "activa"),
     ({"tipo": "vista", "activa": "si"}, "activa"),
 ])

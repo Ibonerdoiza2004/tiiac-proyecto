@@ -168,10 +168,11 @@ El checker ya ejecuta el smoke; el último comando sirve para verlo por separado
 
 Algunos tests dibujan Reacher y HalfCheetah. Sin pantalla (como en el CI o por SSH),
 `tests/conftest.py` hace que MuJoCo dibuje con EGL de Mesa, que necesita estos paquetes
-del sistema:
+del sistema; `fonts-dejavu-core` es la letra de los nombres del mosaico de Comparar (sin
+ella, salen sin tildes):
 
 ```bash
-sudo apt install libegl1 libegl-mesa0 libgl1-mesa-dri
+sudo apt install libegl1 libegl-mesa0 libgl1-mesa-dri fonts-dejavu-core
 ```
 
 ### 3. Iniciar sesión en W&B
@@ -611,7 +612,7 @@ común a cualquier trabajo.
 | Al conectar | `{"tipo": "estado", "trabajo"}`, `{"tipo": "historial", "progreso": [...], "eventos": [...]}` con todo lo anterior (en una sesión de jugar, que manda un progreso por paso, solo el último progreso; sus partidas van en los eventos) y la última imagen |
 | En directo | `{"tipo": "progreso", "medidas"}`, imágenes JPEG en binario (si el navegador va lento, solo la última), `{"tipo": "estado", "trabajo"}` y los eventos propios de cada funcionalidad, como `{"tipo": "partida_terminada", "partida"}` |
 | Al terminar | El último estado, con el resultado, y cierre normal (1000); 4404 si el trabajo no existe |
-| Del navegador | Texto JSON: `pausar`, `reanudar` y `cancelar` en cualquier trabajo; `accion`, `empezar` y `finalizar` en una sesión; `vista` y `finalizar` en un entrenamiento o una comparación (`finalizar` en pausa reanuda para poder terminar). Lo que no vale, también un mensaje binario, recibe `{"tipo": "error", "mensaje"}` |
+| Del navegador | Texto JSON: `pausar`, `reanudar` y `cancelar` en cualquier trabajo; `accion`, `empezar` y `finalizar` en una sesión; `vista` y `finalizar` en un entrenamiento o una comparación, y además `velocidad` (`{"tipo": "velocidad", "factor": 0.5 \| 1 \| 2}`, por defecto 1) en una comparación (`finalizar` en pausa reanuda para poder terminar). Lo que no vale, también un mensaje binario, recibe `{"tipo": "error", "mensaje"}` |
 
 Cerrar la conexión no para un entrenamiento, que admite reconectarse sin perder ni repetir
 progreso; una sesión de jugar, en cambio, se descarta al cerrarse la última pestaña que
@@ -687,9 +688,14 @@ semilla, derivada de `evaluacion.semilla`, la misma para todos los modelos, y en
 esas partidas. Por defecto juega `evaluacion.episodios` partidas por modelo. Todos los
 modelos juegan la partida i antes de la i + 1, y cada partida manda un progreso
 `{"modelo", "partida", "retorno", "pasos"}` (el agente aleatorio es `aleatorio`). Con
-la vista encendida, las partidas van a velocidad real (las imágenes por segundo del
-entorno); apagada, a toda velocidad. `finalizar` corta la partida en curso, y el
-resultado, `{"partidas", "semilla", "incompleta", "modelos": [{"id", "retornos"}]}`, se
+la vista encendida, todos los modelos se ven a la vez en un mosaico (una casilla de
+`vista.mosaico`, 360 × 240, por modelo, con su nombre y «Terminada» cuando acaba su
+partida): cada ronda se juega a toda velocidad guardando sus imágenes y se enseña a las
+imágenes por segundo del entorno por la velocidad elegida (orden `velocidad`: ×0,5, ×1 o
+×2), mientras se juega la siguiente; los progresos de una ronda salen al acabar de
+enseñarla. Apagada, se juega a toda velocidad y cada progreso sale al momento; los
+retornos son los mismos con la vista o sin ella. `finalizar` corta la partida en curso
+(las rondas ya jugadas que faltaban por enseñar cuentan), y el resultado, `{"partidas", "semilla", "incompleta", "modelos": [{"id", "retornos"}]}`, se
 queda solo con las rondas que jugaron todos. No se guarda nada fuera del trabajo.
 
 Las sesiones de «Jugar tú» y «Ver agente» las juega `tarea_jugar`, en el mismo módulo;
@@ -794,7 +800,8 @@ pierde la conexión, una lista de los entrenamientos que siguen en el servidor p
 volver a verlos (tras perder la conexión, cambiar de entorno o recargar la página) y otra
 de entrenamientos cortados para reanudarlos o descartarlos. En Comparar: elegir modelos de la biblioteca (y el agente aleatorio como
 referencia) y cuántas partidas (por defecto, las de la evaluación de la E1, con su
-semilla), verlas jugar si se quiere, pausar, reanudar, finalizar con lo jugado o cancelar,
+semilla), verlas jugar si se quiere (todos los modelos a la vez en un mosaico, a ×0,5, ×1
+o ×2), pausar, reanudar, finalizar con lo jugado o cancelar,
 y resultados en directo (media ± desviación, última partida, puntuación de cada partida e
 historial de entrenamiento de cada modelo); las comparaciones anteriores se vuelven a abrir
 desde la lista. En la Biblioteca: modelos y demostraciones del entorno (con filtro por

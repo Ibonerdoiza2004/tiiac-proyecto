@@ -48,6 +48,13 @@ vista:
         elevation: -90.0
         azimuth: 90.0
         lookat: [0.0, 0.0, 0.0]
+  # Tamaño (píxeles) de la casilla de cada modelo en el mosaico de una comparación con la
+  # vista: todos se ven a la vez, cada uno en su casilla, y el mosaico crece con los
+  # modelos (cuadrícula lo más cuadrada posible). 360 × 240 es la mitad de 720 × 480, con
+  # la proporción del panel (3:2). Decisión del usuario (2026-12-07).
+  mosaico:
+    ancho: 360
+    alto: 240
 
 # Grupo de W&B por defecto de los entrenamientos del dashboard; {entorno} se sustituye
 # por la clave del entorno (dashboard-cartpole…). El formulario puede indicar otro.

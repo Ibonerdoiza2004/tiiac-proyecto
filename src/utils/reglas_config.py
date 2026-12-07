@@ -35,6 +35,11 @@ METODOS = ("experto", "bc", "gail")
 # Calidad JPEG más alta que admite la vista (configs/dashboard.yaml, vista.calidad_jpeg):
 # Pillow desaconseja pasar de 95, que solo hace el archivo más pesado.
 CALIDAD_JPEG_MAXIMA = 95
+# Velocidades del mosaico de una comparación con vista, como factor de los render_fps del
+# entorno (×0,5, ×1 y ×2; decisión del usuario del 2026-12-01); empieza a ×1. La orden
+# «velocidad» del contrato (src/app/contrato.py) solo admite estas.
+VELOCIDADES = (0.5, 1.0, 2.0)
+VELOCIDAD_INICIAL = 1.0
 # Claves de la cámara de la vista (configs/dashboard.yaml, vista.imagen.<entorno>.camara):
 # son los atributos de mjvCamera que Gymnasium aplica con default_camera_config.
 CLAVES_CAMARA = ("trackbodyid", "distance", "elevation", "azimuth", "lookat")
@@ -321,6 +326,26 @@ def comprobar_calidad(calidad: object) -> int:
     if not es_entero(calidad) or not 1 <= calidad <= CALIDAD_JPEG_MAXIMA:
         raise ValueError(f"La calidad JPEG debe ser un entero entre 1 y {CALIDAD_JPEG_MAXIMA}")
     return int(calidad)
+
+
+def comprobar_casilla(casilla: object) -> dict[str, int]:
+    """Comprueba el tamaño de cada casilla del mosaico de una comparación (vista.mosaico).
+
+    Args:
+        casilla: ``{"ancho", "alto"}`` en píxeles, enteros positivos.
+
+    Returns:
+        Una copia con los dos como int.
+
+    Raises:
+        ValueError: Si falta o sobra alguna clave o no son enteros positivos.
+    """
+    if not isinstance(casilla, dict) or set(casilla) != {"ancho", "alto"}:
+        raise ValueError("La casilla del mosaico debe tener exactamente ancho y alto")
+    for clave in ("ancho", "alto"):
+        if not es_entero_positivo(casilla[clave]):
+            raise ValueError(f"{clave} de la casilla debe ser un entero positivo")
+    return {"ancho": int(casilla["ancho"]), "alto": int(casilla["alto"])}
 
 
 def comprobar_imagen(imagen: object) -> dict[str, Any] | None:

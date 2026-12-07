@@ -58,16 +58,23 @@ Comparación (tarea_comparar; la prepara la ruta de crear comparaciones): argume
 ``ruta_config``, ``biblioteca``, ``calidad_jpeg``, ``imagen``, ``entorno``, ``modelos`` (ids de
 expertos, BC y GAIL válidos de la biblioteca, sin repetir), ``aleatorio`` (si se añade el
 agente aleatorio), ``partidas`` (por modelo; None, evaluacion.episodios), ``semilla``
-(None, evaluacion.semilla) y ``vista``. La ruta pasa las partidas y la semilla ya
+(None, evaluacion.semilla), ``vista`` y ``mosaico`` (``{"ancho", "alto"}`` de cada casilla,
+vista.mosaico de configs/dashboard.yaml). La ruta pasa las partidas y la semilla ya
 resueltas, las mismas que enseña al navegador: así no cambian aunque configs/ cambie
 mientras la comparación espera en la cola. Se juega como la evaluación de la E1
 (evaluar_politica): semillas derivadas de esa semilla, una por partida, la misma para
 todos, y evaluacion.determinista. Todos los modelos juegan
 la partida i antes de la i + 1. Un progreso por partida de cada modelo,
 ``{"modelo", "partida", "retorno", "pasos"}``, con ``modelo`` el id o ``aleatorio`` y
-``partida`` desde 0. La vista dibuja las partidas a velocidad real (los fps del entorno)
-mientras está encendida. ``finalizar`` corta la partida en curso y el resultado se queda
-solo con las rondas que jugaron todos los modelos. No se guarda nada fuera del trabajo.
+``partida`` desde 0. Con la vista encendida, los modelos se ven a la vez en un mosaico:
+cada ronda se juega a toda velocidad guardando las imágenes de cada modelo, reducidas a
+su casilla, y después se enseña en un hilo aparte (PaseMosaico) a los fps del entorno por
+la velocidad, mientras se juega la ronda siguiente; sus progresos salen al acabar de
+enseñarla. Una ronda empezada sin vista, o en la que se apagó, no se enseña: sin vista,
+cada progreso sale al momento. Órdenes: ``vista``, ``{"tipo": "velocidad", "factor"}``
+(×0,5, ×1 o ×2; empieza a ×1) y ``finalizar``, que corta la partida en curso: el
+resultado se queda con las rondas que jugaron todos los modelos, y las que faltaban por
+enseñar mandan sus progresos sin enseñarse. No se guarda nada fuera del trabajo.
 
 Sesión de jugar o de ver al experto (tarea_jugar; la prepara la ruta POST /api/sesiones):
 argumentos ``ruta_config``, ``biblioteca``, ``calidad_jpeg``, ``imagen``, ``entorno``, ``modo``
@@ -127,10 +134,12 @@ from src.training.evaluacion import config_evaluacion, predecir_accion
 from src.training.gail import cargar_gail, entrenar_gail, guardar_gail
 from src.training.trpo import (cargar_experto, cargar_politica_experto, entrenar_experto,
                                guardar_experto)
-from src.training.vista import CallbackVista, EntornoVista
+from src.training.vista import (CallbackVista, EntornoCaptura, EntornoVista, PaseMosaico,
+                                RondaMosaico)
 from src.utils.configuracion import TipoEntorno, huella_configuracion, resolver_configuracion
 from src.utils.procedencia import a_json
-from src.utils.reglas_config import comprobar_calidad, comprobar_imagen
+from src.utils.reglas_config import (VELOCIDAD_INICIAL, comprobar_calidad, comprobar_casilla,
+                                     comprobar_imagen)
 from src.utils.tracking import (abrir_run, nombre_artefacto, registrar, registrar_resumen,
                                 subir_artefacto, terminar_run)
 from src.utils.seed import semilla_partida, semillas_independientes
@@ -151,7 +160,8 @@ SECCIONES_EVALUACION = ("evaluacion/", "validacion/")
 # Claves de los argumentos de una comparación y nombre del agente aleatorio en ella.
 ARGUMENTOS_COMPARACION = frozenset({"ruta_config", "biblioteca", "calidad_jpeg", "imagen",
                                     "entorno",
-                                    "modelos", "aleatorio", "partidas", "semilla", "vista"})
+                                    "modelos", "aleatorio", "partidas", "semilla", "vista",
+                                    "mosaico"})
 ALEATORIO = "aleatorio"
 # Tipos de la biblioteca que se pueden comparar.
 TIPOS_COMPARABLES = ("experto", "bc", "gail")
@@ -849,6 +859,10 @@ def comprobar_argumentos_comparacion(argumentos: object) -> dict[str, Any]:
         raise ValueError(f"semilla debe ser una semilla válida o None, no "
                          f"{argumentos['semilla']!r}")
     _comprobar_imagen(argumentos)
+    try:
+        comprobar_casilla(argumentos["mosaico"])
+    except ValueError as error:
+        raise ValueError(f"mosaico: {error}") from None
     return dict(argumentos)
 
 
@@ -903,11 +917,17 @@ class _Finalizada(Exception):
     """Se pidió finalizar la comparación en mitad de una partida."""
 
 
+# Cada cuánto se miran las órdenes mientras se espera a que el pase acabe una ronda.
+ESPERA_PASE = 0.02
+NOMBRE_ALEATORIO = "Aleatorio"
+
+
 def tarea_comparar(argumentos: dict[str, Any], canal: Any) -> dict[str, Any]:
     """Compara modelos de la biblioteca (y el aleatorio) jugando las mismas partidas.
 
     Cada modelo juega como en evaluar_politica de la E1, así que sus retornos son los
-    mismos que daría evaluar_final con esas partidas. Ver el docstring del módulo.
+    mismos que daría evaluar_final con esas partidas, con la vista o sin ella. Ver el
+    docstring del módulo.
 
     Args:
         argumentos: Ver el docstring del módulo.
@@ -931,29 +951,68 @@ def tarea_comparar(argumentos: dict[str, Any], canal: Any) -> dict[str, Any]:
                             entornos_gym(argumentos["ruta_config"]))
     agentes = [(id_modelo, *cargar_agente(biblioteca, id_modelo, argumentos["entorno"]))
                for id_modelo in argumentos["modelos"]]
+    nombres = [biblioteca.obtener(id_modelo)["nombre"] for id_modelo in argumentos["modelos"]]
     if argumentos["aleatorio"]:
         agentes.append((ALEATORIO, ALEATORIO, None))
+        nombres.append(NOMBRE_ALEATORIO)
+    casilla = argumentos["mosaico"]
     entorno = crear_entorno(cfg, None, render_mode="rgb_array", imagen=argumentos["imagen"])
     try:
-        entorno = EntornoVista(entorno, canal.imagen, _fps(entorno, cfg),
-                               argumentos["calidad_jpeg"], activa=argumentos["vista"])
+        fps = _fps(entorno, cfg)
+        entorno = EntornoCaptura(entorno, casilla["ancho"], casilla["alto"],
+                                 argumentos["calidad_jpeg"])
     except BaseException:
         entorno.close()
         raise
+    pase = PaseMosaico(canal.imagen, fps, casilla["ancho"], casilla["alto"],
+                       argumentos["calidad_jpeg"], activa=argumentos["vista"],
+                       velocidad=VELOCIDAD_INICIAL)
+    retornos: dict[str, list[float]] = {id_modelo: [] for id_modelo, _, _ in agentes}
+    # Si la vista se apagó durante la ronda en juego (aunque se vuelva a encender), sus
+    # casillas no están enteras y no se enseña.
+    apagada = {"en_la_ronda": False}
 
     def atender_ordenes() -> None:
+        pase.comprobar()
         for orden in canal.ordenes():
             if orden.get("tipo") == "vista":
-                entorno.activa = bool(orden.get("activa"))
+                pase.activa = bool(orden.get("activa"))
+                if not pase.activa:
+                    entorno.capturando = False
+                    apagada["en_la_ronda"] = True
+            elif orden.get("tipo") == "velocidad":
+                pase.velocidad = float(orden.get("factor"))
             elif orden.get("tipo") == "finalizar":
                 raise _Finalizada
 
-    retornos: dict[str, list[float]] = {id_modelo: [] for id_modelo, _, _ in agentes}
-    incompleta = False
+    def esperar(listo: Callable[[], bool]) -> None:
+        """Atiende las órdenes hasta que el pase cumpla la condición."""
+        while not listo():
+            atender_ordenes()
+            time.sleep(ESPERA_PASE)
+        atender_ordenes()
+
+    def anotar(ronda: list[dict[str, Any]], mandar: bool) -> None:
+        """Una ronda completa: manda sus progresos si no se mandaron ya y la apunta."""
+        for progreso in ronda:
+            if mandar:
+                canal.progreso(progreso)
+            retornos[progreso["modelo"]].append(progreso["retorno"])
+
     try:
         with torch.no_grad():
             for indice, semilla in enumerate(semillas_independientes(semilla_base, partidas)):
-                ronda = []
+                # Con la vista encendida al empezarla, la ronda se juega mientras se enseña
+                # la anterior (como mucho una esperando) y sus progresos salen al acabar de
+                # enseñarla. Sin vista, se juega cuando el pase ha mandado los progresos de
+                # las anteriores y cada progreso sale al momento, como sin mosaico. Se decide
+                # tras esperar hueco, por si la vista se apagó mientras tanto.
+                esperar(lambda: pase.en_espera == 0)
+                capturar = pase.activa
+                if not capturar:
+                    esperar(lambda: pase.ocioso)
+                apagada["en_la_ronda"] = False
+                ronda, casillas = [], []
                 for id_modelo, agente, estadisticas in agentes:
 
                     def politica(observacion: np.ndarray, agente: Any = agente,
@@ -963,19 +1022,40 @@ def tarea_comparar(argumentos: dict[str, Any], canal: Any) -> dict[str, Any]:
                         return predecir_accion(agente, observacion, entorno.action_space,
                                                evaluacion["determinista"], None, estadisticas)
 
+                    # Apagada a mitad de ronda, no se captura a nadie más: no se enseñará.
+                    if capturar and not apagada["en_la_ronda"]:
+                        entorno.empezar()
                     partida = jugar_partida(entorno, politica, semilla, indice)
-                    retorno = retorno_partida(partida)
-                    ronda.append((id_modelo, retorno))
-                    canal.progreso({"modelo": id_modelo, "partida": indice, "retorno": retorno,
-                                    "pasos": partida.numero_pasos})
-                for id_modelo, retorno in ronda:
-                    retornos[id_modelo].append(retorno)
+                    casillas.append(entorno.tomar())
+                    progreso = {"modelo": id_modelo, "partida": indice,
+                                "retorno": retorno_partida(partida),
+                                "pasos": partida.numero_pasos}
+                    ronda.append(progreso)
+                    if not capturar:
+                        canal.progreso(progreso)
+                if capturar:
+                    # Si se apagó la vista a mitad, la ronda se salta (casillas None), pero
+                    # sus progresos salen igual, en orden.
+                    pase.encolar(RondaMosaico(None if apagada["en_la_ronda"] else casillas,
+                                              nombres,
+                                              lambda ronda=ronda: anotar(ronda, mandar=True)))
+                else:
+                    anotar(ronda, mandar=False)
+            esperar(lambda: pase.ocioso)
     except _Finalizada:
-        incompleta = True
+        pase.cortar()
+    except BaseException:
+        pase.cerrar(descartar=True)
+        entorno.close()
+        raise
+    try:
+        pase.cerrar()
     finally:
         entorno.close()
-    return {"partidas": len(next(iter(retornos.values()))),
-            "semilla": semilla_base, "incompleta": incompleta,
+    # Incompleta si se finalizó antes de jugar todas las rondas (finalizar mientras se
+    # enseña la última no la deja incompleta).
+    completas = len(next(iter(retornos.values())))
+    return {"partidas": completas, "semilla": semilla_base, "incompleta": completas < partidas,
             "modelos": [{"id": id_modelo, "retornos": valores}
                         for id_modelo, valores in retornos.items()]}
 

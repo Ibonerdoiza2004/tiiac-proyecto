@@ -236,6 +236,23 @@ describe('servidor de trabajos simulado: lo que comparte con el real', () => {
     expect(Object.keys(ORDENES_POR_TIPO)).toEqual(['sesion', 'entrenamiento', 'comparacion']);
   });
 
+  it('una velocidad que no es de VELOCIDADES no llega a la comparación, como en la API real', async () => {
+    const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
+    const { crearTarea, ordenes } = contador(10);
+    const { id } = servidor.crear('comparacion', {}, crearTarea);
+    const c = seguidor();
+    const seguido = servidor.seguir(id, c);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const factor of [0.5, 1, 2, 3, 1.5, '2', true, undefined]) {
+      seguido.ordenar({ tipo: 'velocidad', factor });
+    }
+    expect(ordenes).toEqual([0.5, 1, 2].map((factor) => ({ tipo: 'velocidad', factor })));
+    expect(c.alError).toHaveBeenCalledTimes(5);
+    expect(c.alError.mock.calls[0][0].message)
+      .toBe('Orden «velocidad» no válida: factor: Value error, tiene que ser uno de 0.5, 1, 2');
+    expect(c.alCambiarEstado).not.toHaveBeenCalledWith(ESTADOS_CONEXION.CERRADA, expect.anything());
+  });
+
   it('una sesión interactiva se cancela al cerrar la última conexión que la sigue', async () => {
     const servidor = crearServidorTrabajosSimulado({ intervalo: INTERVALO });
     const alCancelar = vi.fn();

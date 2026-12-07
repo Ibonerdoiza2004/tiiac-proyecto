@@ -1,13 +1,13 @@
 import { useEffect, useId, useState } from 'react';
 
-import { ALEATORIO, TIPOS_MODELO } from '../api/comparar.js';
+import { ALEATORIO, TIPOS_MODELO, VELOCIDADES } from '../api/comparar.js';
 import { ESTADOS_TRABAJO } from '../api/trabajos.js';
 import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
 import { contar } from '../laboratorio/revision.js';
-import { enJuego, partidasCompletas, resumir } from './estadisticas.js';
+import { partidaEnPantalla, partidasCompletas, resumir } from './estadisticas.js';
 import Resultados from './Resultados.jsx';
 import SelectorModelos from './SelectorModelos.jsx';
 import useComparacion, { FASES_COMPARACION } from './useComparacion.js';
@@ -40,6 +40,11 @@ export function leerPartidas(texto, maximo = null) {
   }
   const valor = Number(limpio);
   return /^\d+$/.test(limpio) && valor >= 1 && (maximo === null || valor <= maximo) ? valor : null;
+}
+
+/** Texto de un factor de velocidad: «×0,5», «×1», «×2». */
+export function textoVelocidad(factor) {
+  return `×${String(factor).replace('.', ',')}`;
 }
 
 /** Fecha corta de un trabajo (segundos desde 1970). */
@@ -134,11 +139,10 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
     [FASES_COMPARACION.DESCONECTADA]: 'Sin conexión', [FASES_COMPARACION.INEXISTENTE]: 'No existe' }[fase]
     ?? ETIQUETAS_ESTADO[estadoTrabajo] ?? 'Conectando…';
   const siguiendo = fase === FASES_COMPARACION.SIGUIENDO;
-  const jugando = siguiendo && !trabajo?.resultado
-    ? enJuego(comp.acumulado, participantes, total) : null;
-  const textoJugando = jugando
-    ? `Juega ${nombreDe(jugando.modelo)} · partida ${jugando.partida + 1}${total ? ` de ${total}` : ''}`
-    : undefined;
+  const enPantalla = siguiendo && !trabajo?.resultado
+    ? partidaEnPantalla(comp.acumulado, participantes, total) : null;
+  const textoPantalla = enPantalla === null ? undefined
+    : `Partida ${enPantalla + 1}${total ? ` de ${total}` : ''}`;
 
   return (
     <div className="comparar">
@@ -205,8 +209,20 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
             </label>
           ) : null}
           {comp.vista && siguiendo ? (
-            <VistaEntorno imagen={comp.imagen} nombre={nombre} vacia="Esperando la primera imagen…"
-              aviso={textoJugando} />
+            <>
+              {!trabajo?.resultado ? (
+                <div className="velocidades" role="radiogroup" aria-label="Velocidad de la vista">
+                  <span>Velocidad</span>
+                  {VELOCIDADES.map((factor) => (
+                    <button key={factor} type="button" role="radio" disabled={!enMarcha}
+                      aria-checked={comp.velocidad === factor}
+                      onClick={() => comp.cambiarVelocidad(factor)}>{textoVelocidad(factor)}</button>
+                  ))}
+                </div>
+              ) : null}
+              <VistaEntorno imagen={comp.imagen} nombre={nombre} vacia="Esperando la primera imagen…"
+                aviso={textoPantalla} etiqueta={null} />
+            </>
           ) : null}
 
           <Resultados resumenes={resumir(comp.acumulado, participantes)} nombre={nombreDe}

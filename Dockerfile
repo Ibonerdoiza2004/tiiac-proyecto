@@ -37,10 +37,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OPENBLAS_NUM_THREADS=1
 
 # EGL de Mesa para MuJoCo, como en el CI; libopengl0 es la biblioteca de OpenGL que
-# PyOpenGL carga junto a EGL (el runner del CI ya la trae instalada).
+# PyOpenGL carga junto a EGL (el runner del CI ya la trae instalada). DejaVu Sans, para
+# los nombres con tildes del mosaico de Comparar (la letra de Pillow solo tiene ASCII).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        libegl1 libegl-mesa0 libgl1-mesa-dri libopengl0 \
+        libegl1 libegl-mesa0 libgl1-mesa-dri libopengl0 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

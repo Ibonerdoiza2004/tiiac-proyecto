@@ -18,8 +18,8 @@ from typing import Any
 
 from src.app.contrato import EsquemaAjustesApi
 from src.utils.configuracion import TipoEntorno, leer_configuracion_base, resolver_configuracion
-from src.utils.reglas_config import (METODOS, comprobar_calidad, comprobar_config_metodo,
-                                     comprobar_imagen)
+from src.utils.reglas_config import (METODOS, comprobar_calidad, comprobar_casilla,
+                                     comprobar_config_metodo, comprobar_imagen)
 from src.utils.validacion import es_entero, es_real_finito
 
 NIVELES = ("basico", "avanzado")
@@ -42,8 +42,8 @@ def cargar_dashboard(ruta: Path) -> dict[str, Any]:
         ruta: Ruta al YAML.
 
     Returns:
-        Su contenido: laboratorio, vista (con vista.imagen, {} si falta), opciones,
-        secciones y campos.
+        Su contenido: laboratorio, vista (con vista.imagen, {} si falta, y vista.mosaico),
+        opciones, secciones y campos.
 
     Raises:
         ValueError: Si falta algo o alguna descripción no es válida.
@@ -78,6 +78,10 @@ def cargar_dashboard(ruta: Path) -> dict[str, Any]:
         except ValueError as error:
             raise ValueError(f"{ruta}: vista.imagen.{entorno}: {error}") from None
     datos["vista"]["imagen"] = imagenes
+    try:
+        datos["vista"]["mosaico"] = comprobar_casilla(datos["vista"].get("mosaico"))
+    except ValueError as error:
+        raise ValueError(f"{ruta}: vista.mosaico: {error}") from None
     grupo = datos.get("wandb", {}).get("grupo") if isinstance(datos.get("wandb"), dict) else None
     try:
         valido = isinstance(grupo, str) and bool(re.fullmatch(r"[A-Za-z0-9_.-]+",

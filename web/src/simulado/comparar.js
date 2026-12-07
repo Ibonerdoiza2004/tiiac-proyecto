@@ -5,7 +5,8 @@
  * congelado y unos BC y GAIL de entrega inventados, más los que se entrenen en el
  * Laboratorio simulado. La comparación corre en el servidor de trabajos simulado con el
  * protocolo único: un progreso por partida de cada modelo, ronda a ronda, y el resultado
- * al terminar. Los retornos son
+ * al terminar. La vista es una sola animación de ejemplo, no el mosaico del servidor, y
+ * la orden velocidad se admite pero no cambia el ritmo. Los retornos son
  * inventados (cerca del objetivo del perfil para el experto, más bajos cuanto peor es el
  * modelo); las partidas, la semilla y el determinismo por defecto son los de configs/.
  */

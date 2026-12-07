@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,6 +30,7 @@ from src.app.rutas_laboratorio import TAREAS_ENTRENAMIENTO, fps_entorno
 from src.app.trabajos import GestorTrabajos, OperacionNoValida
 from src.data.biblioteca import ARCHIVOS, CARPETA_EN_CURSO, agregar, crear_ficha, nuevo_id
 from src.utils.configuracion import TipoEntorno, resolver_configuracion
+from src.utils.reglas_config import VELOCIDAD_INICIAL, VELOCIDADES
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 CONFIG = CONFIGS / "default.yaml"
@@ -101,6 +103,9 @@ def cliente(cliente_y_gestor) -> TestClient:
     ("entrenamiento", {"tipo": "finalizar"}),
     ("comparacion", {"tipo": "vista", "activa": True}),
     ("comparacion", {"tipo": "finalizar"}),
+    ("comparacion", {"tipo": "velocidad", "factor": 0.5}),
+    ("comparacion", {"tipo": "velocidad", "factor": 1.0}),
+    ("comparacion", {"tipo": "velocidad", "factor": 2.0}),
 ])
 def test_ordenes_validas(tipo_trabajo, orden) -> None:
     assert validar_orden(tipo_trabajo, orden) == orden
@@ -125,10 +130,52 @@ def test_ordenes_validas(tipo_trabajo, orden) -> None:
     ("entrenamiento", {"tipo": "empezar"}, "no válida para un trabajo de tipo entrenamiento"),
     ("comparacion", {"tipo": "empezar"}, "no válida para un trabajo de tipo comparacion"),
     ("sesion", [1], "no válida"),
+    ("entrenamiento", {"tipo": "velocidad", "factor": 1},
+     "no válida para un trabajo de tipo entrenamiento"),
+    ("sesion", {"tipo": "velocidad", "factor": 1}, "no válida para un trabajo de tipo sesion"),
+    ("comparacion", {"tipo": "velocidad"}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": 1.5}, "tiene que ser uno de 0.5, 1, 2"),
+    ("comparacion", {"tipo": "velocidad", "factor": 0}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": -1}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": 4}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": float("nan")}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": float("inf")}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": True}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": "1"}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": None}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": 1, "extra": 0}, "extra"),
+    ("comparacion", {"tipo": "otra"},
+     "valen: pausar, reanudar, cancelar, vista, velocidad, finalizar"),
 ])
 def test_ordenes_que_no_valen(tipo_trabajo, orden, mensaje) -> None:
     with pytest.raises(ValueError, match=mensaje):
         validar_orden(tipo_trabajo, orden)
+
+
+@pytest.mark.parametrize("factor", [0.5, 1, 2])
+def test_la_velocidad_entera_se_normaliza_a_real(factor) -> None:
+    # El navegador manda 1 y 2 como enteros en JSON; al trabajo le llegan como reales.
+    orden = validar_orden("comparacion", {"tipo": "velocidad", "factor": factor})
+    assert orden == {"tipo": "velocidad", "factor": float(factor)}
+    assert type(orden["factor"]) is float
+
+
+def test_velocidades_del_contrato() -> None:
+    assert VELOCIDADES == (0.5, 1.0, 2.0)
+    assert VELOCIDAD_INICIAL in VELOCIDADES
+
+
+def test_el_simulado_del_frontend_admite_las_mismas_ordenes() -> None:
+    # El servidor simulado de web/ rechaza las órdenes que no son de cada tipo de trabajo,
+    # como el real; las dos listas tienen que coincidir.
+    ruta = CONFIGS.parent / "web" / "src" / "simulado" / "trabajos.js"
+    codigo = ruta.read_text(encoding="utf-8")
+    bloque = re.search(r"ORDENES_POR_TIPO = Object\.freeze\(\{(.*?)\}\);", codigo, re.S).group(1)
+    simulado = {tipo: re.findall(r"'(\w+)'", lista)
+                for tipo, lista in re.findall(r"(\w+): Object\.freeze\(\[(.*?)\]\)", bloque)}
+    real = {tipo: [m.model_fields["tipo"].annotation.__args__[0] for m in modelos]
+            for tipo, modelos in ORDENES_POR_TIPO.items()}
+    assert simulado == real
 
 
 def test_cada_tipo_de_trabajo_admite_finalizar() -> None:
