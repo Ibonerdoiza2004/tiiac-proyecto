@@ -29,7 +29,9 @@ test('entrenar BC con lo grabado jugando, pausar, reanudar y finalizar', async (
   await imitar.getByRole('button', { name: 'Actualizar lista' }).click();
   await imitar.getByRole('checkbox', { name: /mis_partidas/ }).check();
   await expect(imitar.getByText(/jugadas a mano/)).toBeVisible();
-  await imitar.getByLabel('Velocidad de aprendizaje').fill('0,002');
+  // ×2 en la velocidad de aprendizaje: de 0,001 a 0,002.
+  await imitar.getByRole('button', { name: 'Doble de Velocidad de aprendizaje' }).click();
+  await expect(imitar.getByLabel('Velocidad de aprendizaje', { exact: true })).toHaveValue('0,002');
   await expect(imitar.getByText('1 valor cambiado respecto al perfil')).toBeVisible();
   await imitar.getByRole('button', { name: 'Entrenar BC' }).click();
 
@@ -65,7 +67,7 @@ test('entrenar el experto con la vista encendida y apagarla en marcha', async ({
 
 test('no deja entrenar sin datos ni con valores que no valen', async ({ page }) => {
   const imitar = panel(page, 'Entrenar e imitar');
-  await imitar.getByLabel('Iteraciones').fill('0');
+  await imitar.getByLabel('Iteraciones', { exact: true }).fill('0');
   await imitar.getByRole('button', { name: 'Entrenar GAIL' }).click();
   await expect(imitar.getByText('Elige al menos un conjunto de demostraciones.')).toBeVisible();
   await expect(imitar.getByText('Tiene que ser como mínimo 1.')).toBeVisible();

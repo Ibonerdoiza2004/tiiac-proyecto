@@ -454,6 +454,17 @@ La ejecución de 7 min 13 s es el grupo `entrega-e1` de W&B (run de comparación
 `r6oajx1r`). El *Runtime* que muestra W&B en una fila agrupada resume los runs
 del grupo y no equivale al tiempo de la ejecución.
 
+**Por qué no hay medición en una T4 de Colab.** La regla 5/20 pide el entrenamiento
+completo en menos de 20 minutos en una T4, pero este modelo no usa la GPU: TRPO se crea y
+se carga con `device="cpu"` (`src/training/trpo.py` y `gail.py`), y BC y el discriminador
+son perceptrones pequeños (2 × 100 por defecto) que no se mueven a CUDA. El tiempo se va en simular
+los entornos de Gymnasium y en llamadas pequeñas a la red, que van en CPU. Por eso la
+medición de referencia es la de CPU de la tabla: el experimento completo de CartPole
+tarda 7 min 13 s, por debajo de los 20 minutos. No se ha medido en Colab. Como cada
+entrenamiento usa un proceso de un hilo y `experimento.procesos` reparte los
+entrenamientos, en una máquina con menos núcleos el tiempo crecería y habría que bajar
+`experimento.procesos` a sus núcleos físicos.
+
 ## Decisiones donde el paper no especifica
 
 | Ambigüedad o diferencia | Qué decidimos | Por qué |
@@ -791,8 +802,11 @@ defecto, la de las demostraciones), con contadores de partidas y pares y la revi
 qué partidas guardar, enteras (salir de la página con partidas por revisar pide
 confirmación y descarta la sesión en el servidor); «Entrenar experto» y «Entrenar e
 imitar» (GAIL y BC): formulario con todos los hiperparámetros del perfil, con el nombre,
-la ayuda y el título de sección de `dashboard.yaml` y los avanzados ocultos hasta pedirlos
-(salvo los cambiados o con error), nombre del modelo, semilla y grupo de W&B opcionales,
+la ayuda y el título de sección de `dashboard.yaml`, un control para cada tipo
+(interruptor en los sí/no, botones en las opciones, deslizador en los reales de 0 a 1,
+×½ y ×2 en los números positivos, una ficha por capa de la red y una caja de texto en los
+que pueden ser negativos) y los avanzados ocultos hasta pedirlos (salvo los cambiados o
+con error), nombre del modelo, semilla y grupo de W&B opcionales,
 elección de demostraciones y de cuántas partidas de train usar (con el retorno y el orden
 de train de cada una), curvas en directo, vista de las partidas (experto y GAIL), pausar,
 reanudar, finalizar (guarda lo entrenado) y cancelar (con confirmación), reconexión si se

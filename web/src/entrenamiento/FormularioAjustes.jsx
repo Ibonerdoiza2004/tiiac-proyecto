@@ -1,7 +1,9 @@
 import { useEffect, useId, useState } from 'react';
 
 import { contar } from '../laboratorio/revision.js';
-import { aFormulario, idCampo, leerCampo } from './ajustes.js';
+import {
+  aFormulario, capasDe, controlDe, desdeDeslizador, deslizador, escalar, idCampo, leerCampo, unirCapas,
+} from './ajustes.js';
 
 const cambiado = (campo, entrada) => {
   const leido = leerCampo(campo, entrada);
@@ -10,10 +12,21 @@ const cambiado = (campo, entrada) => {
 
 const AVANZADO = 'avanzado';
 
+// Valor del perfil, como lo enseña su control: Sí o No en los interruptores.
+const textoPerfil = (campo) => {
+  const valor = aFormulario(campo, campo.valor);
+  if (typeof valor === 'boolean') {
+    return valor ? 'Sí' : 'No';
+  }
+  return valor;
+};
+
 /**
  * Hiperparámetros generados a partir del esquema que manda el backend: una sección
  * plegable por sección de configs/, con su título, y cada campo con su nombre corto, su
- * ayuda y el valor del perfil (textos de configs/dashboard.yaml); la clave de configs/ de
+ * ayuda, el valor del perfil (textos de configs/dashboard.yaml) y el control de su tipo
+ * (controlDe en ajustes.js: interruptor, botones de opción, fichas de capas, deslizador,
+ * ×½ y ×2, o una caja de texto); la clave de configs/ de
  * cada sección y campo sale solo al pasar el ratón por su nombre (title). La
  * primera sección empieza abierta, las demás se abren a mano y una con errores se abre
  * sola. Los campos avanzados se ocultan hasta pedirlos, salvo los cambiados o con error;
@@ -89,30 +102,21 @@ export default function FormularioAjustes({ esquema, valores, errores, alCambiar
               const describe = [campo.ayuda ? `${dom}-ayuda` : null, error ? `${dom}-error` : null]
                 .filter(Boolean).join(' ');
               const comun = { id: dom, 'aria-invalid': Boolean(error), 'aria-describedby': describe || undefined };
+              const nombre = campo.etiqueta ?? campo.clave;
+              // Los grupos (opciones y capas) se nombran con aria-labelledby; los demás, con
+              // su label.
+              const agrupado = ['opciones', 'capas'].includes(controlDe(campo));
               return (
                 <div key={id} className={`ajuste${distinto ? ' ajuste-cambiado' : ''}`}>
-                  {campo.tipo === 'booleano' ? (
-                    <label className="ajuste-casilla" htmlFor={dom} title={campo.clave}>
-                      <input type="checkbox" {...comun} checked={Boolean(valor)}
-                        onChange={(e) => alCambiar(id, e.target.checked)} />
-                      {campo.etiqueta ?? campo.clave}
-                    </label>
+                  {agrupado ? (
+                    <span id={`${dom}-nombre`} className="ajuste-nombre" title={campo.clave}>{nombre}</span>
                   ) : (
-                    <>
-                      <label htmlFor={dom} title={campo.clave}>{campo.etiqueta ?? campo.clave}</label>
-                      {campo.tipo === 'opcion' ? (
-                        <select {...comun} value={valor} onChange={(e) => alCambiar(id, e.target.value)}>
-                          {campo.opciones.map((opcion) => <option key={opcion} value={opcion}>{opcion}</option>)}
-                        </select>
-                      ) : (
-                        <input type="text" {...comun} value={valor} spellCheck={false}
-                          inputMode={campo.tipo === 'lista_enteros' ? 'text' : 'decimal'}
-                          onChange={(e) => alCambiar(id, e.target.value)} />
-                      )}
-                    </>
+                    <label htmlFor={dom} title={campo.clave}>{nombre}</label>
                   )}
+                  <Control campo={campo} nombre={nombre} dom={dom} valor={valor} comun={comun}
+                    alCambiar={(nuevo) => alCambiar(id, nuevo)} />
                   {distinto ? (
-                    <span className="ajuste-perfil">Perfil: {String(aFormulario(campo, campo.valor))}</span>
+                    <span className="ajuste-perfil">Perfil: {textoPerfil(campo)}</span>
                   ) : null}
                   {campo.ayuda ? <p className="nota" id={`${dom}-ayuda`}>{campo.ayuda}</p> : null}
                   {error ? <p className="error" id={`${dom}-error`}>{error}</p> : null}
@@ -124,4 +128,102 @@ export default function FormularioAjustes({ esquema, valores, errores, alCambiar
       })}
     </div>
   );
+}
+
+/**
+ * El control de un campo según controlDe; todos guardan en el formulario lo mismo que la
+ * caja de texto de antes (texto, o booleano en el interruptor).
+ *
+ * @param {object} props
+ * @param {import('../api/entrenamiento.js').CampoAjuste} props.campo
+ * @param {string} props.nombre Nombre visible del campo.
+ * @param {string} props.dom Id del elemento principal.
+ * @param {string | boolean} props.valor Valor del formulario.
+ * @param {object} props.comun id, aria-invalid y aria-describedby.
+ * @param {(valor: string | boolean) => void} props.alCambiar
+ * @returns {JSX.Element}
+ */
+function Control({ campo, nombre, dom, valor, comun, alCambiar }) {
+  const control = controlDe(campo);
+  const texto = (
+    <input type="text" {...comun} value={valor} spellCheck={false} inputMode="decimal"
+      onChange={(e) => alCambiar(e.target.value)} />
+  );
+  if (control === 'interruptor') {
+    return (
+      <span className="interruptor">
+        <input type="checkbox" role="switch" {...comun} checked={Boolean(valor)}
+          onChange={(e) => alCambiar(e.target.checked)} />
+        <span aria-hidden="true">{valor ? 'Sí' : 'No'}</span>
+      </span>
+    );
+  }
+  if (control === 'opciones') {
+    const { id, ...resto } = comun;
+    return (
+      <div role="radiogroup" id={id} aria-labelledby={`${dom}-nombre`} className="opciones" {...resto}>
+        {(campo.opciones ?? []).map((opcion) => (
+          <label key={opcion} className="opcion">
+            <input type="radio" name={dom} value={opcion} checked={valor === opcion}
+              onChange={() => alCambiar(opcion)} />
+            <span>{opcion}</span>
+          </label>
+        ))}
+      </div>
+    );
+  }
+  if (control === 'capas') {
+    const capas = capasDe(valor);
+    const cambiar = (nuevas) => alCambiar(unirCapas(nuevas));
+    const { id, 'aria-invalid': invalido, ...resto } = comun;
+    return (
+      <div role="group" id={id} aria-labelledby={`${dom}-nombre`} className="capas" {...resto}>
+        {capas.map((capa, i) => (
+          // Las capas no tienen identidad propia: se distinguen por su posición.
+          <span key={i} className="capa">
+            <input type="text" inputMode="numeric" spellCheck={false} value={capa}
+              aria-label={`${nombre}, capa ${i + 1}`} aria-invalid={invalido}
+              onChange={(e) => cambiar(capas.map((c, j) => (j === i ? e.target.value : c)))} />
+            <button type="button" aria-label={`Quitar la capa ${i + 1} de ${nombre}`}
+              disabled={capas.length === 1} onClick={() => cambiar(capas.filter((_, j) => j !== i))}>
+              ×
+            </button>
+          </span>
+        ))}
+        <button type="button" className="capa-nueva" aria-label={`Añadir una capa a ${nombre}`}
+          onClick={() => cambiar([...capas, capas.at(-1)])}>
+          + capa
+        </button>
+      </div>
+    );
+  }
+  if (control === 'deslizador') {
+    const { paso, valor: posicion } = deslizador(campo, valor);
+    return (
+      <span className="ajuste-control">
+        <input type="range" min={campo.min} max={campo.max} step={paso} value={posicion}
+          aria-label={`${nombre}, deslizador`} aria-describedby={comun['aria-describedby']}
+          onChange={(e) => alCambiar(desdeDeslizador(campo, Number(e.target.value)))} />
+        {texto}
+      </span>
+    );
+  }
+  if (control === 'escala') {
+    const mitad = escalar(campo, valor, 0.5);
+    const doble = escalar(campo, valor, 2);
+    return (
+      <span className="ajuste-control">
+        <button type="button" aria-label={`Mitad de ${nombre}`} disabled={mitad === null}
+          onClick={() => alCambiar(mitad)}>
+          ×½
+        </button>
+        {texto}
+        <button type="button" aria-label={`Doble de ${nombre}`} disabled={doble === null}
+          onClick={() => alCambiar(doble)}>
+          ×2
+        </button>
+      </span>
+    );
+  }
+  return texto;
 }

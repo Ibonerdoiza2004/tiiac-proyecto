@@ -141,7 +141,10 @@ describe('formulario', () => {
     expect(within(form).getByText('1 valor cambiado respecto al perfil')).toBeInTheDocument();
     expect(within(form).getByText(/(^| · )1 cambiado$/, { selector: 'summary span' })).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('checkbox', { name: /Mostrar los avanzados/ }));
-    escribir(within(form).getByLabelText('Capas del discriminador'), '64, 64');
+    // Las capas, con sus fichas: la primera a 64, fuera la segunda y una nueva, copia de la última.
+    escribir(within(form).getByLabelText('Capas del discriminador, capa 1'), '64');
+    fireEvent.click(within(form).getByRole('button', { name: 'Quitar la capa 2 de Capas del discriminador' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Añadir una capa a Capas del discriminador' }));
     fireEvent.click(within(form).getByLabelText('Normalizar observaciones'));
     expect(within(form).getByText('3 valores cambiados respecto al perfil')).toBeInTheDocument();
     expect(within(form).getByText('Perfil: 0,01')).toBeInTheDocument();
@@ -208,15 +211,15 @@ describe('formulario', () => {
     await montar(api);
     const form = formulario('GAIL');
     const avanzados = within(form).getByRole('checkbox', { name: /Mostrar los avanzados \(\d+\)/ });
-    expect(within(form).queryByLabelText('Recompensa')).not.toBeInTheDocument();
+    expect(within(form).queryByRole('radiogroup', { name: 'Recompensa' })).not.toBeInTheDocument();
     expect(within(form).getAllByText(/\d+ avanzados? ocultos?/, { selector: 'summary span' }).length).toBeGreaterThan(0);
     fireEvent.click(avanzados);
-    expect(within(form).getByLabelText('Recompensa')).toBeInTheDocument();
-    fireEvent.change(within(form).getByLabelText('Recompensa'), { target: { value: 'log_d' } });
+    expect(within(form).getByRole('radiogroup', { name: 'Recompensa' })).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('radio', { name: 'log_d' }));
     escribir(within(form).getByLabelText('Pasadas del crítico'), 'x');
     fireEvent.click(avanzados);
     // Al ocultarlos siguen a la vista el cambiado y el que no vale.
-    expect(within(form).getByLabelText('Recompensa')).toHaveValue('log_d');
+    expect(within(form).getByRole('radio', { name: 'log_d' })).toBeChecked();
     expect(within(form).getByLabelText('Pasadas del crítico')).toHaveValue('x');
     expect(within(form).queryByLabelText('Lote del crítico')).not.toBeInTheDocument();
     escribir(within(form).getByLabelText('Pasadas del crítico'), '');
