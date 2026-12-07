@@ -236,10 +236,10 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
       ) : (
       <>
       {jugarAMano ? null : (
-        <p className="nota">En {nombre} solo se puede ver al experto y grabar partidas con él.</p>
+        <p className="nota">{nombre} no se puede jugar a mano.</p>
       )}
       {manual ? (
-        <p className="nota">Juega hasta que quieras parar. La partida en curso no se guarda si no ha terminado.</p>
+        <p className="nota">Al finalizar, la partida en curso no se guarda.</p>
       ) : (
         <>
           <label className="campo campo-corto">Experto
@@ -275,7 +275,6 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
             <input type="checkbox" checked={vista} disabled={ocupado} onChange={(e) => setVista(e.target.checked)} />
             Ver las partidas (sin vista, juega a toda velocidad y solo se ven los contadores)
           </label>
-          <p className="nota">El experto juega con su política estocástica, una semilla por partida.</p>
         </>
       )}
       <label className="campo campo-corto">Semilla
@@ -288,7 +287,7 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
           }} />
       </label>
       {errorSemilla ? <p className="error" id="error-semilla">{errorSemilla}</p> : null}
-      <p className="nota">Con la misma semilla, las partidas empiezan en los mismos estados; con la del perfil, en los de las demostraciones de la E1.</p>
+      <p className="nota">La misma semilla da los mismos estados iniciales; la del perfil, los de las demostraciones del experimento.</p>
 
       {fase === FASES.REVISION || fase === FASES.GUARDANDO ? (
         <RevisarPartidas partidas={juego.partidas} guardando={fase === FASES.GUARDANDO}
@@ -339,6 +338,7 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
       </>
       )}
       {juego.error && !entrenar ? <p className="error" role="alert">{juego.error}</p> : null}
+      {juego.aviso && !entrenar ? <p className="nota aviso" aria-live="polite">{juego.aviso}</p> : null}
     </article>
   );
 }

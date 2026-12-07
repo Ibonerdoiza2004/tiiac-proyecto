@@ -7,6 +7,7 @@ import useCarga from '../componentes/useCarga.js';
 import { LARGO_GRUPO, LARGO_NOMBRE, leerGrupo, leerNombre, leerSemilla } from '../componentes/validar.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
+import { contar } from '../laboratorio/revision.js';
 import { duracionDeAjustes, duracionEditada, valoresIniciales, validarAjustes } from './ajustes.js';
 import Curvas from './Curvas.jsx';
 import { formatearCifra } from './curvas.js';
@@ -128,6 +129,12 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
 
   const duracion = entreno.duracion;
   const total = duracion?.total ?? null;
+  // BC para antes de sus épocas máximas si la validación deja de mejorar (paciencia), sin
+  // que se haya finalizado: se dice, porque la barra se queda a medias.
+  const resumen = entreno.resultado?.resumen;
+  const paroPorPaciencia = metodoTrabajo === METODOS.BC && entreno.resultado
+    && !entreno.resultado.modelo.incompleto && Number.isInteger(resumen?.epocas) && total
+    && resumen.epocas < total;
   const unidad = UNIDADES[duracion?.unidad ?? (metodoTrabajo === metodo ? esquema.datos?.duracion.unidad : null)] ?? '';
   const porcentaje = total ? Math.min(100, Math.round((entreno.paso / total) * 100)) : 0;
   const etiqueta = { [FASES_ENTRENO.PREPARANDO]: 'Preparando…', [FASES_ENTRENO.TERMINANDO]: 'Terminando…',
@@ -192,16 +199,15 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
             {!esquema.datos && !esquema.error ? <p className="nota">Cargando los valores del perfil…</p> : null}
             {esquema.datos ? (
               <>
-                <p className="nota">
-                  Valores del perfil de {nombre}; cambia los que quieras.
-                  {totalFormulario ? ` Dura ${formatearCifra(totalFormulario)} ${unidadFormulario}.` : ''}
-                </p>
+                {totalFormulario ? (
+                  <p className="nota">Dura {formatearCifra(totalFormulario)} {unidadFormulario}.</p>
+                ) : null}
                 <FormularioAjustes key={esquema.datos.metodo} esquema={esquema.datos} valores={valores}
                   errores={intentado ? revision.errores : {}}
                   alCambiar={(clave, valor) => setValores((anteriores) => ({ ...anteriores, [clave]: valor }))} />
                 <div className="ajustes-pie">
                   <span className="apagado">
-                    {revision.cambiados ? `${revision.cambiados} cambiados respecto al perfil` : 'Sin cambios respecto al perfil'}
+                    {revision.cambiados ? `${contar(revision.cambiados, 'valor cambiado', 'valores cambiados')} respecto al perfil` : 'Sin cambios respecto al perfil'}
                   </span>
                   <button type="button" disabled={!revision.cambiados && revision.valido}
                     onClick={() => setValores(valoresIniciales(esquema.datos))}>Restablecer valores del perfil</button>
@@ -288,6 +294,8 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
                 <p className="aviso-exito" role="status">
                   Modelo guardado en la biblioteca: «{entreno.resultado.modelo.nombre}»
                   {entreno.resultado.modelo.incompleto ? ' (incompleto: se finalizó antes de tiempo)' : ''}.
+                  {paroPorPaciencia ? ` Paró en la época ${resumen.epocas} de ${total} porque la validación dejó de mejorar`
+                    + `${Number.isInteger(resumen.mejor_epoca) ? `; se queda la mejor, la ${resumen.mejor_epoca}` : ''}.` : ''}
                 </p>
               ) : null}
               <div className="controles">
@@ -329,6 +337,7 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
         </>
       )}
       {entreno.error ? <p className="error" role="alert">{entreno.error}</p> : null}
+      {entreno.aviso ? <p className="nota aviso" aria-live="polite">{entreno.aviso}</p> : null}
     </div>
   );
 }

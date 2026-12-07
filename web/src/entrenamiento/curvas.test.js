@@ -54,8 +54,8 @@ describe('trazo', () => {
 
 describe('textos', () => {
   it.each([
-    ['evaluacion/retorno_medio', 'Retorno de evaluación'], ['bc/val/perdida', 'Pérdida en validación'],
-    ['trpo/retorno_real_medio', 'Retorno medio al entrenar'],
+    ['evaluacion/retorno_medio', 'Puntuación de evaluación'], ['bc/val/perdida', 'Pérdida en validación'],
+    ['trpo/retorno_real_medio', 'Puntuación media al entrenar'],
     ['discriminador/aciertos', 'Discriminador · aciertos'], ['kl_media', 'Kl media'],
     ['constructor', 'Constructor'],
   ])('%s se llama «%s»', (medida, nombre) => {

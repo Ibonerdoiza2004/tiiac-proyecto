@@ -50,7 +50,6 @@ export default function RevisarPartidas({ partidas, alGuardar, alDescartar, modo
   return (
     <form className="revision" onSubmit={enviar} aria-label="Revisar partidas" noValidate>
       <h3>Revisa las partidas</h3>
-      <p className="nota">Elige qué partidas guardar; se guardan enteras.</p>
       <ul className="revision-lista">
         {partidas.map((partida) => (
           <li key={partida.indice}>

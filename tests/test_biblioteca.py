@@ -592,7 +592,7 @@ def test_precargar_entrega(biblioteca, congelados_falsos) -> None:
     huella = precarga.huella_demostraciones_congeladas(_cfg(), biblioteca)
     lineas = []
     artefactos = [ArtefactoFalso("bc-a:v0", "bc", huella, 7, 2),
-                  ArtefactoFalso("gail-a:v0", "gail", huella, 4, 1),
+                  ArtefactoFalso("gail-a:v0", "gail", huella, 1, 1),
                   ArtefactoFalso("gail-otros-datos:v0", "gail", "b" * 64),
                   ArtefactoFalso("bc-dos-pt:v0", "bc", huella, pesos=2)]
     anadidos = precarga.precargar_entrega(_cfg(), biblioteca, artefactos, lineas.append)
@@ -601,6 +601,8 @@ def test_precargar_entrega(biblioteca, congelados_falsos) -> None:
     assert set(nuevos) == {"bc-a:v0", "gail-a:v0"}
     assert all(e["valido"] and e["origen"] == "entrega" for e in nuevos.values())
     assert nuevos["bc-a:v0"]["nombre"] == "BC · 7 partidas · repetición 2"
+    # Regresión: con una sola partida decía «1 partidas».
+    assert nuevos["gail-a:v0"]["nombre"] == "GAIL · 1 partida · repetición 1"
     assert any("no se entrenó con las demostraciones congeladas" in l for l in lineas)
     assert any("no tiene un único .pt" in l for l in lineas)
     # Repetir no duplica.

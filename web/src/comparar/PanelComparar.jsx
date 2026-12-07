@@ -6,6 +6,7 @@ import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
+import { contar } from '../laboratorio/revision.js';
 import { enJuego, partidasCompletas, resumir } from './estadisticas.js';
 import Resultados from './Resultados.jsx';
 import SelectorModelos from './SelectorModelos.jsx';
@@ -163,14 +164,10 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
           <label className="campo campo-corto" htmlFor={`${id}-partidas`}>
             <span>Partidas por modelo</span>
             <input id={`${id}-partidas`} type="number" inputMode="numeric" min="1" max={maximo ?? undefined}
-              placeholder="Las de la evaluación de la E1" value={partidas}
-              aria-invalid={intentado && Boolean(errorPartidas)} aria-describedby={`${id}-ayuda-partidas`}
+              placeholder="Las de la evaluación del experimento" value={partidas}
+              aria-invalid={intentado && Boolean(errorPartidas)}
               onChange={(e) => setPartidas(e.target.value)} />
           </label>
-          <p className="nota" id={`${id}-ayuda-partidas`}>
-            Vacío: las mismas partidas y semilla que la evaluación de la E1. Todos los modelos
-            juegan cada partida con la misma semilla.
-          </p>
           {intentado && errorPartidas ? <p className="error" role="alert">{errorPartidas}</p> : null}
 
           <label className="casilla" htmlFor={`${id}-vista`}>
@@ -185,7 +182,7 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
         <>
           <div className="progreso-cabecera">
             <span>
-              {participantes.length} participantes{total ? ` · ${total} partidas` : ''}
+              {contar(participantes.length, 'participante', 'participantes')}{total ? ` · ${contar(total, 'partida', 'partidas')}` : ''}
               {typeof argumentos?.semilla === 'number' ? ` · semilla ${argumentos.semilla}` : ''}
             </span>
             <span role="status">{etiqueta}</span>
@@ -243,6 +240,7 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
         </>
       )}
       {comp.error ? <p className="error" role="alert">{comp.error}</p> : null}
+      {comp.aviso ? <p className="nota aviso" aria-live="polite">{comp.aviso}</p> : null}
 
       <div className="anteriores">
         <div className="anteriores-cabecera">

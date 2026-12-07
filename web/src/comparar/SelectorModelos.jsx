@@ -1,7 +1,7 @@
 import { TIPOS_MODELO } from '../api/comparar.js';
 
 const TITULOS = { experto: 'Expertos', gail: 'GAIL', bc: 'BC' };
-const ORIGENES = { congelado: 'congelado', entrega: 'entrega E1', dashboard: 'del dashboard' };
+const ORIGENES = { congelado: 'congelado', entrega: 'del experimento', dashboard: 'del dashboard' };
 
 /**
  * Modelos de la biblioteca del entorno, agrupados por tipo, más el agente aleatorio como

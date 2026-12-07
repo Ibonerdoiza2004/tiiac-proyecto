@@ -32,7 +32,6 @@ export default function EntrenamientosEnMarcha({ api, entorno, metodos, version,
   return (
     <div className="cortados">
       <h3>Entrenamientos en marcha</h3>
-      <p className="nota">Siguen en el servidor aunque se perdiera la conexión o se cerrara la página.</p>
       <ul className="cortados-lista">
         {activos.map((t) => (
           <li key={t.id}>

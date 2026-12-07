@@ -77,9 +77,8 @@ export default function CrearSubconjunto({ api, conjunto, partidas, alCrear, alC
     }}>
       <h4>Nuevo subconjunto</h4>
       <p className="nota">
-        Elige partidas enteras de este conjunto. El subconjunto guarda solo cuáles son: si el
-        conjunto cambia o se borra, deja de ser válido. Al entrenar con él, las partidas se
-        reparten otra vez en train y validación.
+        Guarda solo qué partidas son: si el conjunto cambia o se borra, deja de ser válido. Al
+        entrenar se reparten de nuevo en train y validación.
       </p>
       <div className="controles controles-compactos">
         <button type="button" disabled={creando} onClick={() => elegirSolo(partidas)}>Todas</button>

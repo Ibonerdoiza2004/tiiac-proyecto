@@ -50,7 +50,7 @@ export default function Resultados({ resumenes, nombre, modelo }) {
   return (
     <div className="resultados">
       <div className="resultados-bloque">
-        <h3>Recompensa media por partida</h3>
+        <h3>Puntuación media por partida</h3>
         {medias.length ? (
           <div className="barras">
             {clasificados.map((r) => (
@@ -67,7 +67,7 @@ export default function Resultados({ resumenes, nombre, modelo }) {
         <div className="tabla-envoltorio">
           <table>
             <caption className="solo-lectores">Resultados por modelo, de mejor a peor media</caption>
-            <thead><tr><th scope="col">Modelo</th><th scope="col">Partidas</th><th scope="col">Media ± DE</th><th scope="col">Última</th></tr></thead>
+            <thead><tr><th scope="col">Modelo</th><th scope="col">Partidas</th><th scope="col">Media ± desviación</th><th scope="col">Última</th></tr></thead>
             <tbody>
               {clasificados.map((r) => (
                 <tr key={r.modelo}>
@@ -80,7 +80,6 @@ export default function Resultados({ resumenes, nombre, modelo }) {
             </tbody>
           </table>
         </div>
-        <p className="nota">DE: desviación típica entre partidas; con una sola partida aún no se calcula.</p>
         {filas ? (
           <details className="detalle-partidas">
             <summary>Puntuación de cada partida</summary>
@@ -107,7 +106,6 @@ export default function Resultados({ resumenes, nombre, modelo }) {
 
       <div className="resultados-bloque">
         <h3>Historial de entrenamiento</h3>
-        <p className="nota">Datos guardados al entrenar cada modelo; no salen de esta comparación.</p>
         <div className="tabla-envoltorio">
           <table>
             <thead><tr><th scope="col">Modelo</th><th scope="col">Entrenamiento</th><th scope="col">Datos</th></tr></thead>

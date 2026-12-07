@@ -7,12 +7,12 @@
 export const MAXIMO_PUNTOS = 1000;
 
 const NOMBRES = Object.freeze({
-  'trpo/retorno_real_medio': 'Retorno medio al entrenar',
+  'trpo/retorno_real_medio': 'Puntuación media al entrenar',
   'trpo/recompensa_gail_media': 'Recompensa de GAIL',
   'trpo/longitud_media': 'Duración media de las partidas',
-  'evaluacion/retorno_medio': 'Retorno de evaluación',
-  'validacion/retorno_medio': 'Retorno de validación',
-  'validacion/retorno_desviacion': 'Desviación del retorno de validación',
+  'evaluacion/retorno_medio': 'Puntuación de evaluación',
+  'validacion/retorno_medio': 'Puntuación de validación',
+  'validacion/retorno_desviacion': 'Desviación de la puntuación de validación',
   'discriminador/acierto_experto': 'Aciertos del discriminador con el experto',
   'discriminador/acierto_agente': 'Aciertos del discriminador con el agente',
   'discriminador/perdida': 'Pérdida del discriminador',

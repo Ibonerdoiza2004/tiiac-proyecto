@@ -42,7 +42,6 @@ export default function Laboratorio({ entorno, api, apiEntrenamiento, alCambiarO
         alCambiarOcupado={avisarExplorar} alGuardar={contarGuardado} />
       <article className="panel" aria-labelledby="panel-entrenar">
         <h2 id="panel-entrenar">Entrenar e imitar</h2>
-        <p className="nota">Entrena GAIL o BC con las demostraciones que elijas.</p>
         <PanelEntrenamiento key={entorno} entorno={entorno} api={apiEntrenamiento} metodos={IMITAR}
           alCambiarOcupado={avisarImitar} visita={visita + guardados} />
       </article>

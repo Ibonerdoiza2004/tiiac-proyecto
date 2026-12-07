@@ -32,6 +32,9 @@ const FIN_SIN_RESPUESTA = `El servidor no respondió al finalizar. ${NO_GUARDADA
 const AUN_CONECTANDO = 'Todavía se está conectando con el servidor: vuelve a intentarlo en un momento.';
 const OCUPADO = 'El servidor está ocupado con otros trabajos: prueba en un rato.';
 const SIN_PARTIDAS = 'La sesión terminó sin ninguna partida completa: no hay nada que guardar.';
+const CANCELADA = `La sesión se canceló. ${NO_GUARDADAS}`;
+// Lo que pasó porque el usuario lo pidió o es pasajero: se muestra como aviso, no como error.
+const AVISOS = new Set([SIN_PARTIDAS, CANCELADA, AUN_CONECTANDO]);
 
 /** Estado antes del primer progreso. */
 export const ESTADO_INICIAL = Object.freeze({ partida: 1, paso: 0, retorno: 0, esperando: false });
@@ -57,7 +60,7 @@ const conPartida = (partidas, partida) => (partida && !partidas.some((p) => p.in
  *
  * @param {import('../api/laboratorio.js').ApiLaboratorio} api
  * @returns {object} Estado de la sesión (fase, sesion, estado, imagen, partidas,
- *   terminadas, error, guardado) y acciones (iniciar, enviarAccion, empezar, finalizar,
+ *   terminadas, error, aviso, guardado) y acciones (iniciar, enviarAccion, empezar, finalizar,
  *   guardar y descartar).
  */
 export default function useSesionJuego(api) {
@@ -132,7 +135,7 @@ export default function useSesionJuego(api) {
       setError(todas.length ? null : SIN_PARTIDAS);
     } else {
       setFase(FASES.INACTIVA);
-      setError(trabajo.estado === ESTADOS_TRABAJO.CANCELADO ? `La sesión se canceló. ${NO_GUARDADAS}`
+      setError(trabajo.estado === ESTADOS_TRABAJO.CANCELADO ? CANCELADA
         : `${trabajo.error ? `${sinPunto(trabajo.error)}. ` : 'La sesión falló. '}${NO_GUARDADAS}`);
     }
   }, []);
@@ -263,6 +266,7 @@ export default function useSesionJuego(api) {
     }
   }, [api, sesion]);
 
-  return { fase, sesion, estado, imagen, terminadas, partidas, error, guardado,
+  return { fase, sesion, estado, imagen, terminadas, partidas, guardado,
+    error: AVISOS.has(error) ? null : error, aviso: AVISOS.has(error) ? error : null,
     iniciar, enviarAccion, empezar, finalizar, guardar, descartar };
 }

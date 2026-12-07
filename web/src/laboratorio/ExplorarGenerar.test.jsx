@@ -239,7 +239,7 @@ describe('Jugar tú', () => {
     await avanzar(50);
     await usuario.click(boton('Finalizar'));
     await avanzar(0);
-    expect(screen.getByRole('alert')).toHaveTextContent('sin ninguna partida completa');
+    expect(document.querySelector('.aviso')).toHaveTextContent('sin ninguna partida completa');
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
     expect(boton('Iniciar sesión')).toBeEnabled();
   });
@@ -378,7 +378,7 @@ describe('Ver agente', () => {
     await montar('reacher', api);
     expect(boton('Jugar tú')).toBeDisabled();
     expect(boton('Ver agente')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('En Reacher solo se puede ver al experto y grabar partidas con él.'))
+    expect(screen.getByText('Reacher no se puede jugar a mano.'))
       .toBeInTheDocument();
     expect(screen.getByRole('spinbutton', { name: 'Partidas del experto' })).toHaveValue(30);
     expect(screen.getByRole('checkbox', { name: /Ver las partidas/ })).toBeChecked();
@@ -521,7 +521,7 @@ describe('protocolo de trabajos', () => {
   }
 
   function esperarLiberado(ocupado, texto, inicio = 'Iniciar sesión') {
-    expect(screen.getByRole('alert')).toHaveTextContent(texto);
+    expect(screen.getByText(texto, { exact: false })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Preparado');
     expect(boton(inicio)).toBeEnabled();
     expect(boton('Ver agente')).toBeEnabled();
@@ -602,15 +602,17 @@ describe('protocolo de trabajos', () => {
     });
   });
 
-  it.each([['cancelado', 'La sesión se canceló. Las partidas de esta sesión no se han guardado.'],
-    ['fallido', 'El entorno falló. Las partidas de esta sesión no se han guardado.']])(
-    'si termina %s lo dice', async (estado, texto) => {
+  // Cancelar lo pidió el usuario: es un aviso, no un error.
+  it.each([['cancelado', 'La sesión se canceló. Las partidas de esta sesión no se han guardado.', 'aviso'],
+    ['fallido', 'El entorno falló. Las partidas de esta sesión no se han guardado.', 'error']])(
+    'si termina %s lo dice', async (estado, texto, clase) => {
       const { socket, ocupado } = await enSesion();
       act(() => {
         socket.recibir(mensajes.estado(SESION, estado, { error: 'El entorno falló.' }));
         socket.caer(1000);
       });
       esperarLiberado(ocupado, texto);
+      expect(screen.getByText(texto)).toHaveClass(clase);
     },
   );
 
@@ -626,7 +628,7 @@ describe('protocolo de trabajos', () => {
     const { socket, ocupado } = await enSesion();
     socket.readyState = 0;
     await usuario.click(boton('Finalizar'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Todavía se está conectando');
+    expect(document.querySelector('.aviso')).toHaveTextContent('Todavía se está conectando');
     expect(ocupado).toHaveBeenLastCalledWith(true);
     expect(socket.enviados).toEqual([]);
     socket.readyState = 1;

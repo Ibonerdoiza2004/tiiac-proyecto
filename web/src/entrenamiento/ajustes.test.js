@@ -60,11 +60,12 @@ describe('leerCampo', () => {
 describe('formulario', () => {
   it('parte de los valores del perfil, como texto salvo las casillas', () => {
     expect(valoresIniciales(ESQUEMA)).toEqual({
-      'gail.n': '20', 'gail.b': true, 'gail.discriminador.lr': '0.01',
+      'gail.n': '20', 'gail.b': true, 'gail.discriminador.lr': '0,01',
       'gail.discriminador.activacion': 'tanh', 'gail.discriminador.capas': '100, 100',
       'experto.trpo.r': '-90',
     });
-    expect(aFormulario(REAL, 1e-6)).toBe('0.000001');
+    expect(aFormulario(REAL, 1e-6)).toBe('0,000001');
+    expect(aFormulario(REAL, 1e-7)).toBe('1e-7');
     expect(idCampo({ clave: 'a.b' }, { clave: 'c' })).toBe('a.b.c');
   });
 

@@ -52,7 +52,7 @@ export default function EntrenamientosCortados({ api, entorno, metodos, version,
   return (
     <div className="cortados">
       <h3>Entrenamientos cortados</h3>
-      <p className="nota">Se cortaron antes de terminar (servidor apagado o fallo). Puedes retomarlos desde su último checkpoint.</p>
+      <p className="nota">Se cortaron antes de terminar (servidor apagado o fallo).</p>
       <ul className="cortados-lista">
         {cortados.map((c) => (
           <li key={c.id}>

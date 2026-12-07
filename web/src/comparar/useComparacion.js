@@ -25,6 +25,9 @@ const FIN_SIN_RESPUESTA = 'El servidor no confirmó el final de la comparación.
 const CREAR_SIN_RESPUESTA = 'El servidor no respondió al crear la comparación.';
 const NO_EXISTE = 'Esta comparación ya no existe en el servidor: no las conserva al reiniciarse.';
 const AUN_CONECTANDO = 'Todavía se está conectando con el servidor: vuelve a intentarlo en un momento.';
+const CANCELADA = 'Comparación cancelada.';
+// Lo que pasó porque el usuario lo pidió o es pasajero: se muestra como aviso, no como error.
+const AVISOS = new Set([CANCELADA, AUN_CONECTANDO]);
 const mensajeDe = (error) => (error instanceof Error ? error.message : String(error));
 
 /**
@@ -39,7 +42,7 @@ const mensajeDe = (error) => (error instanceof Error ? error.message : String(er
  * reiniciarse), pasa a INEXISTENTE, sin reconectar.
  *
  * @param {import('../api/comparar.js').ApiComparar} api
- * @returns {object} Estado (fase, trabajo, acumulado, imagen, vista, error) y acciones
+ * @returns {object} Estado (fase, trabajo, acumulado, imagen, vista, error, aviso) y acciones
  *   (iniciar, ver, reconectar, pausar, reanudar, cancelar, finalizar, cambiarVista,
  *   nueva).
  */
@@ -98,7 +101,7 @@ export default function useComparacion(api) {
             setAcumulado(final);
           }
           if (nuevo.estado === ESTADOS_TRABAJO.CANCELADO) {
-            setError('Comparación cancelada.');
+            setError(CANCELADA);
           } else if (nuevo.estado !== ESTADOS_TRABAJO.TERMINADO) {
             setError(nuevo.error ?? 'La comparación falló.');
           }
@@ -227,6 +230,7 @@ export default function useComparacion(api) {
     setError(null);
   }, [cerrarConexion]);
 
-  return { fase, trabajo, acumulado, imagen, vista, error,
+  return { fase, trabajo, acumulado, imagen, vista,
+    error: AVISOS.has(error) ? null : error, aviso: AVISOS.has(error) ? error : null,
     iniciar, ver, reconectar, pausar, reanudar, cancelar, finalizar, cambiarVista, nueva };
 }

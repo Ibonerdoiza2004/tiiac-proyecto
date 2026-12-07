@@ -114,7 +114,7 @@ describe('App', () => {
     expect(jugar()).toBeEnabled();
     await usuario.selectOptions(selector(), 'halfcheetah');
     expect(jugar()).toBeDisabled();
-    expect(screen.getByText('En HalfCheetah solo se puede ver al experto y grabar partidas con él.'))
+    expect(screen.getByText('HalfCheetah no se puede jugar a mano.'))
       .toBeInTheDocument();
     await usuario.selectOptions(selector(), 'mountaincar');
     expect(jugar()).toBeEnabled();
@@ -136,7 +136,7 @@ describe('App', () => {
       await usuario.click(screen.getByRole('button', { name: 'Finalizar' }));
       // Sin ninguna partida terminada no hay nada que revisar y el entorno se libera.
       await waitFor(() => expect(selector()).toBeEnabled());
-      expect(screen.getByRole('alert')).toHaveTextContent('sin ninguna partida completa');
+      expect(document.querySelector('.aviso')).toHaveTextContent('sin ninguna partida completa');
     });
 
   it('el entorno sigue bloqueado mientras quede algo en marcha en cualquier pestaña', async () => {
@@ -156,7 +156,7 @@ describe('App', () => {
 
     await usuario.click(pestana('Laboratorio'));
     await usuario.click(screen.getByRole('button', { name: 'Finalizar' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('sin ninguna partida completa'));
+    await waitFor(() => expect(document.querySelector('.aviso')).toHaveTextContent('sin ninguna partida completa'));
     // La sesión ya no bloquea, pero la comparación sí.
     expect(selector()).toBeDisabled();
   });

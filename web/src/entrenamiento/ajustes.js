@@ -27,7 +27,11 @@ export function aFormulario(campo, valor) {
   if (campo.tipo === 'booleano') {
     return Boolean(valor);
   }
-  return Array.isArray(valor) ? valor.join(', ') : String(valor);
+  if (Array.isArray(valor)) {
+    return valor.join(', ');
+  }
+  // Los reales, con coma decimal, como se escriben en español (leerCampo admite las dos).
+  return campo.tipo === 'real' ? String(valor).replace('.', ',') : String(valor);
 }
 
 /**
@@ -89,7 +93,7 @@ export function leerCampo(campo, entrada) {
     const normalizado = texto.replace(',', '.');
     const numero = Number(normalizado);
     if (!REAL.test(normalizado) || !Number.isFinite(numero)) {
-      return { error: 'Escribe un número, como 0.01 o 1e-3.' };
+      return { error: 'Escribe un número, como 0,01 o 1e-3.' };
     }
     return enRango(campo, numero);
   }

@@ -30,7 +30,7 @@ test('entrenar BC con lo grabado jugando, pausar, reanudar y finalizar', async (
   await imitar.getByRole('checkbox', { name: /mis_partidas/ }).check();
   await expect(imitar.getByText(/jugadas a mano/)).toBeVisible();
   await imitar.getByLabel('Velocidad de aprendizaje').fill('0,002');
-  await expect(imitar.getByText('1 cambiados respecto al perfil')).toBeVisible();
+  await expect(imitar.getByText('1 valor cambiado respecto al perfil')).toBeVisible();
   await imitar.getByRole('button', { name: 'Entrenar BC' }).click();
 
   const selector = page.getByRole('combobox', { name: 'Entorno' });
@@ -77,7 +77,7 @@ test('BC con el conjunto congelado y 3 partidas de train, cancelando con confirm
   await imitar.getByRole('checkbox', { name: /experto congelado/ }).check();
   await expect(imitar.getByText(/Este conjunto tiene 10 de train/)).toBeVisible();
   await imitar.getByLabel('Partidas de train').fill('3');
-  await imitar.getByText('Partidas de train en su orden, con su retorno').click();
+  await imitar.getByText('Partidas de train en su orden, con su puntuación').click();
   await expect(imitar.getByText(/se usa/)).toHaveCount(3);
   await imitar.getByRole('button', { name: 'Entrenar BC' }).click();
   await expect(imitar.getByRole('status')).toHaveText('Entrenando');

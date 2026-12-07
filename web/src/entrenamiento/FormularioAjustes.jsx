@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 
+import { contar } from '../laboratorio/revision.js';
 import { aFormulario, idCampo, leerCampo } from './ajustes.js';
 
 const cambiado = (campo, entrada) => {
@@ -74,7 +75,7 @@ export default function FormularioAjustes({ esquema, valores, errores, alCambiar
             <summary>
               <span>{seccion.titulo ?? seccion.clave} <code className="apagado">{seccion.clave}</code></span>
               <span className="apagado">
-                {campos.length} valores{ocultos ? ` (+${ocultos} avanzados)` : ''}{cambios ? ` · ${cambios} cambiados` : ''}
+                {[ocultos ? `${contar(ocultos, 'avanzado oculto', 'avanzados ocultos')}` : '', cambios ? contar(cambios, 'cambiado', 'cambiados') : ''].filter(Boolean).join(' · ')}
               </span>
             </summary>
             {campos.map((campo) => {

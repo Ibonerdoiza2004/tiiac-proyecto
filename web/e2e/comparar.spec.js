@@ -14,7 +14,7 @@ const region = (page) => page.getByRole('region', { name: 'Comparación de model
 test('comparar el experto, un BC y el aleatorio de principio a fin', async ({ page }) => {
   const comparar = region(page);
   await comparar.getByRole('checkbox', { name: /Experto congelado/ }).check();
-  await comparar.getByRole('checkbox', { name: /BC · 1 partidas/ }).check();
+  await comparar.getByRole('checkbox', { name: /BC · 1 partida/ }).check();
   await comparar.getByRole('spinbutton', { name: 'Partidas por modelo' }).fill('5');
   await comparar.getByRole('button', { name: 'Iniciar comparación' }).click();
 
