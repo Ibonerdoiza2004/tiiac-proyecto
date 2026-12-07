@@ -275,6 +275,7 @@ def entrenar_experto(cfg: dict, run: Any = None, parar: Callable[[], bool] | Non
                      callback: BaseCallback | None = None, dibujable: bool = False,
                      estado_inicial: dict[str, Any] | None = None,
                      guardar_estado: Callable[[dict[str, Any]], None] | None = None,
+                     imagen: dict[str, Any] | None = None,
                      ) -> tuple[TRPO, dict[str, Any]]:
     """Entrena el experto TRPO con la recompensa real del entorno.
 
@@ -299,6 +300,7 @@ def entrenar_experto(cfg: dict, run: Any = None, parar: Callable[[], bool] | Non
             dashboard); no se usa al evaluar.
         dibujable: Crea el primer entorno de entrenamiento con
             render_mode="rgb_array", el que dibuja la vista (src/training/vista.py).
+        imagen: Tamaño y cámara de la vista (crear_entorno), solo si es dibujable.
         estado_inicial: Estado que dio guardar_estado (checkpoint): sigue desde la
             iteración siguiente con los mismos pesos (política y valor), optimizador,
             normalización, mejor modelo, historial y generadores. Los entornos no se
@@ -337,7 +339,7 @@ def entrenar_experto(cfg: dict, run: Any = None, parar: Callable[[], bool] | Non
     fijar_seed(semilla_modelo)
     venv: VecEnv = crear_entorno_vectorizado(
         cfg, tcfg["n_entornos"], semillas.get("entornos_reanudacion", semilla_entornos),
-        dibujable)
+        dibujable, imagen)
     if tcfg["normalizar_observaciones"]:
         venv = VecNormalize(venv, norm_obs=True, norm_reward=False,
                             clip_obs=float(tcfg["limite_normalizacion"]))

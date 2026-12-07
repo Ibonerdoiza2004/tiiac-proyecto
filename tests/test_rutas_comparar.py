@@ -175,7 +175,8 @@ def test_comparar_de_punta_a_punta(app, biblioteca):
     assert resultado.partidas == 2 and not resultado.incompleta and resultado.semilla == 9000
     # El mismo resultado que el trabajador con los mismos argumentos.
     directo = tarea_comparar({"ruta_config": str(ruta), "biblioteca": str(raiz),
-                              "calidad_jpeg": 80, "entorno": "cartpole", "modelos": modelos,
+                              "calidad_jpeg": 80, "imagen": None, "entorno": "cartpole",
+                              "modelos": modelos,
                               "aleatorio": True, "partidas": 2, "semilla": 9000,
                               "vista": False}, CanalFalso())
     assert final["trabajo"]["resultado"] == directo
@@ -256,7 +257,8 @@ def test_usa_la_evaluacion_del_perfil_y_la_vista_del_dashboard(tmp_path, bibliot
     (tipo, tarea, argumentos, interactivo), = creados
     assert (tipo, tarea, interactivo) == ("comparacion", TAREA_COMPARAR, False)
     assert argumentos == {"ruta_config": str(ruta), "biblioteca": str(raiz), "calidad_jpeg": 30,
-                          "entorno": "cartpole", "modelos": [ids["bc"]], "aleatorio": True,
+                          "imagen": None, "entorno": "cartpole", "modelos": [ids["bc"]],
+                          "aleatorio": True,
                           "partidas": 3, "semilla": 77, "vista": False}
 
 

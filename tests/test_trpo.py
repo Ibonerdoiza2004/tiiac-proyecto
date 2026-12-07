@@ -504,13 +504,28 @@ def test_reanudar_crea_los_entornos_con_la_semilla_de_reanudacion(monkeypatch):
     usadas = []
     original = trpo.crear_entorno_vectorizado
 
-    def espia(cfg, n, semilla, dibujable=False):
+    def espia(cfg, n, semilla, dibujable=False, imagen=None):
         usadas.append(semilla)
-        return original(cfg, n, semilla, dibujable)
+        return original(cfg, n, semilla, dibujable, imagen)
 
     monkeypatch.setattr(trpo, "crear_entorno_vectorizado", espia)
     entrenar_experto(cfg, estado_inicial=guardados[1])
     assert usadas == [semilla_reanudacion(resumen["semillas"]["entornos"], 4)]
+
+
+def test_la_imagen_llega_al_entorno_que_dibuja(monkeypatch):
+    """dibujable e imagen pasan tal cual a crear_entorno_vectorizado (la vista)."""
+    recibidos = []
+
+    def espia(cfg, n, semilla, dibujable=False, imagen=None):
+        recibidos.append((dibujable, imagen))
+        raise RuntimeError("parado")
+
+    monkeypatch.setattr(trpo, "crear_entorno_vectorizado", espia)
+    imagen = {"ancho": 96, "alto": 64, "camara": {}}
+    with pytest.raises(RuntimeError, match="parado"):
+        entrenar_experto(_cfg_reanudable(), dibujable=True, imagen=imagen)
+    assert recibidos == [(True, imagen)]
 
 
 def test_reanudar_con_otro_checkpoint_da_otros_entornos():

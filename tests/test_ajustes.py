@@ -290,6 +290,11 @@ def _dashboard_con(tmp_path: Path, cambiar) -> Path:
     (lambda d: d["vista"].update(calidad_jpeg=96), "calidad_jpeg"),
     (lambda d: d["vista"].update(calidad_jpeg=80.5), "calidad_jpeg"),
     (lambda d: d["vista"].update(calidad_jpeg=True), "calidad_jpeg"),
+    (lambda d: d["vista"].update(imagen=[]), "vista.imagen solo admite"),
+    (lambda d: d["vista"]["imagen"].update(pong={}), "vista.imagen solo admite"),
+    (lambda d: d["vista"]["imagen"]["reacher"].update(ancho=0), "vista.imagen.reacher: ancho"),
+    (lambda d: d["vista"]["imagen"]["halfcheetah"]["camara"].update(fovy=1),
+     "vista.imagen.halfcheetah: camara solo admite"),
     (lambda d: d.pop("wandb"), "wandb.grupo"),
     (lambda d: d["wandb"].update(grupo="con espacios"), "wandb.grupo"),
     (lambda d: d["wandb"].update(grupo="dashboard-{otro}"), "wandb.grupo"),
@@ -298,6 +303,17 @@ def _dashboard_con(tmp_path: Path, cambiar) -> Path:
 def test_dashboard_que_no_vale(tmp_path, cambiar, mensaje) -> None:
     with pytest.raises(ValueError, match=mensaje):
         cargar_dashboard(_dashboard_con(tmp_path, cambiar))
+
+
+def test_las_imagenes_del_dashboard_se_cargan_comprobadas(tmp_path) -> None:
+    """vista.imagen llega comprobada (lookat como lista de float) y, si falta, vacía."""
+    assert set(DASHBOARD["vista"]["imagen"]) == {"halfcheetah", "reacher"}
+    assert DASHBOARD["vista"]["imagen"]["reacher"]["camara"]["lookat"] == [0.0, 0.0, 0.0]
+    sin_imagen = cargar_dashboard(_dashboard_con(tmp_path, lambda d: d["vista"].pop("imagen")))
+    assert sin_imagen["vista"]["imagen"] == {}
+    nula = cargar_dashboard(_dashboard_con(
+        tmp_path, lambda d: d["vista"]["imagen"].update(reacher=None)))
+    assert nula["vista"]["imagen"]["reacher"] is None
 
 
 def test_comprobar_esquemas_valida_contra_el_modelo_de_la_respuesta(monkeypatch) -> None:

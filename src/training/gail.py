@@ -650,6 +650,7 @@ def entrenar_gail(cfg: dict, trayectorias: Sequence[Trayectoria], splits: Splits
                   parar: Callable[[], bool] | None = None, callback: BaseCallback | None = None,
                   dibujable: bool = False, estado_inicial: dict[str, Any] | None = None,
                   guardar_estado: Callable[[dict[str, Any]], None] | None = None,
+                  imagen: dict[str, Any] | None = None,
                   ) -> tuple[TRPO, Discriminador, dict[str, Any]]:
     """Entrena GAIL con un subconjunto de partidas expertas, en una repetición.
 
@@ -689,6 +690,7 @@ def entrenar_gail(cfg: dict, trayectorias: Sequence[Trayectoria], splits: Splits
             dashboard); no se usa al validar.
         dibujable: Crea el primer entorno de entrenamiento con
             render_mode="rgb_array", el que dibuja la vista (src/training/vista.py).
+        imagen: Tamaño y cámara de la vista (crear_entorno), solo si es dibujable.
         estado_inicial: Estado que dio guardar_estado (checkpoint): sigue desde la
             iteración siguiente con los mismos pesos y optimizadores del agente y del
             discriminador, normalización, historial, validaciones y generadores
@@ -728,7 +730,7 @@ def entrenar_gail(cfg: dict, trayectorias: Sequence[Trayectoria], splits: Splits
 
     fijar_seed(semillas["modelo"])
     venv: VecEnv = crear_entorno_vectorizado(cfg, tcfg["n_entornos"], semilla_entornos,
-                                             dibujable)
+                                             dibujable, imagen)
     inicio = time.perf_counter()
     try:
         discriminador, optimizador = preparar_discriminador(

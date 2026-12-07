@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from src.app.contrato import ArgumentosComparacionApi, ComparacionCrear, TrabajoApi
-from src.app.rutas_laboratorio import comprobar_referencia
+from src.app.rutas_laboratorio import argumentos_vista, comprobar_referencia
 from src.app.trabajos import GestorTrabajos
 from src.data.biblioteca import Biblioteca
 from src.utils.configuracion import resolver_configuracion
@@ -76,7 +76,7 @@ def crear_router_comparar(ruta_config: Path, dashboard: dict[str, Any],
         # partidas y la semilla ya resueltas, las que ve el navegador, para que no cambien
         # si configs/ cambia mientras la comparación espera en la cola.
         argumentos = {"ruta_config": str(ruta_config), "biblioteca": str(biblioteca.raiz),
-                      "calidad_jpeg": dashboard["vista"]["calidad_jpeg"],
+                      **argumentos_vista(dashboard, peticion.entorno.value),
                       "entorno": peticion.entorno.value, "modelos": list(peticion.modelos),
                       "aleatorio": peticion.aleatorio, "partidas": publicos["partidas"],
                       "semilla": publicos["semilla"], "vista": peticion.vista}

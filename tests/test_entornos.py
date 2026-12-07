@@ -1,6 +1,7 @@
 """Pruebas de creación, siembra y monitorización de entornos."""
 
 import sys
+from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
@@ -435,3 +436,90 @@ def test_dibujar_no_cambia_las_partidas(entorno_id):
 
     np.testing.assert_equal(recorrido(False), recorrido(True))
 
+
+
+# --- Tamaño y cámara de la vista (vista.imagen de configs/dashboard.yaml) ----------------
+
+IMAGEN_PEQUENA = {"ancho": 96, "alto": 64, "camara": {"trackbodyid": 1, "distance": 5.0,
+                                                      "elevation": -10.0}}
+
+
+@pytest.mark.parametrize("entorno_id", ["Reacher-v5", "HalfCheetah-v5"])
+def test_la_imagen_da_su_tamano_en_mujoco(entorno_id):
+    entorno = crear_entorno({"entorno": {"id": entorno_id}}, 3, "rgb_array", IMAGEN_PEQUENA)
+    try:
+        assert entorno.render().shape == (64, 96, 3)
+    finally:
+        entorno.close()
+
+
+def test_las_imagenes_del_dashboard_dan_su_tamano():
+    """Cada entorno de vista.imagen se crea con su tamaño y su cámara."""
+    import yaml
+
+    from src.utils.configuracion import resolver_configuracion
+
+    raiz = Path(__file__).resolve().parents[1]
+    datos = yaml.safe_load((raiz / "configs" / "dashboard.yaml").read_text(encoding="utf-8"))
+    for clave, imagen in datos["vista"]["imagen"].items():
+        cfg = resolver_configuracion(raiz / "configs" / "default.yaml", clave)
+        entorno = crear_entorno(cfg, 0, "rgb_array", imagen)
+        try:
+            assert entorno.render().shape == (imagen["alto"], imagen["ancho"], 3)
+            camara = entorno.unwrapped.mujoco_renderer.default_cam_config
+            assert set(camara) == set(imagen["camara"])
+        finally:
+            entorno.close()
+
+
+@pytest.mark.parametrize("entorno_id", ["Reacher-v5", "HalfCheetah-v5"])
+def test_la_imagen_no_cambia_las_partidas(entorno_id):
+    """Otro tamaño y otra cámara solo cambian lo que se ve."""
+    cfg = {"entorno": {"id": entorno_id}}
+
+    def recorrido(imagen) -> list:
+        entorno = crear_entorno(cfg, 11, "rgb_array", imagen)
+        try:
+            generador = crear_generador(2)
+            espacio = entorno.action_space
+            pasos = [entorno.reset(seed=5)[0]]
+            for _ in range(30):
+                accion = generador.uniform(espacio.low, espacio.high).astype(np.float32)
+                obs, recompensa, terminada, truncada, _ = entorno.step(accion)
+                entorno.render()
+                pasos.append((obs, recompensa, terminada, truncada))
+            return pasos
+        finally:
+            entorno.close()
+
+    np.testing.assert_equal(recorrido(None), recorrido(IMAGEN_PEQUENA))
+
+
+def test_la_imagen_sin_dibujar_no_vale():
+    with pytest.raises(ValueError, match="solo se usa con render_mode"):
+        crear_entorno({"entorno": {"id": "Reacher-v5"}}, None, None, IMAGEN_PEQUENA)
+    with pytest.raises(ValueError, match="solo se usa con dibujable"):
+        crear_entorno_vectorizado({"entorno": {"id": "Reacher-v5"}}, 1, 0, False, IMAGEN_PEQUENA)
+
+
+def test_la_imagen_no_valida_no_crea_nada():
+    with pytest.raises(ValueError, match="ancho"):
+        crear_entorno({"entorno": {"id": "Reacher-v5"}}, None, "rgb_array",
+                      {**IMAGEN_PEQUENA, "ancho": 0})
+    with pytest.raises(ValueError, match="ancho"):
+        crear_entorno_vectorizado({"entorno": {"id": "Reacher-v5"}}, 1, 0, True,
+                                  {**IMAGEN_PEQUENA, "ancho": 0})
+
+
+def test_un_entorno_sin_mujoco_no_admite_imagen():
+    with pytest.raises(ValueError, match="No se pudo crear el entorno 'CartPole-v1'"):
+        crear_entorno({"entorno": {"id": "CartPole-v1"}}, None, "rgb_array", IMAGEN_PEQUENA)
+
+
+def test_el_vectorizado_dibuja_la_primera_con_la_imagen():
+    venv = crear_entorno_vectorizado({"entorno": {"id": "Reacher-v5"}}, 2, 4, True,
+                                     IMAGEN_PEQUENA)
+    try:
+        assert venv.env_method("render", indices=0)[0].shape == (64, 96, 3)
+    finally:
+        venv.close()

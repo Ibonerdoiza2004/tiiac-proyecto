@@ -403,6 +403,44 @@ def test_la_calidad_de_la_vista_sale_del_dashboard(tmp_path, monkeypatch) -> Non
     assert creados[0]["calidad_jpeg"] == 30
 
 
+def test_argumentos_vista_da_la_calidad_y_la_imagen_de_cada_entorno() -> None:
+    for entorno in TipoEntorno:
+        assert rutas_laboratorio.argumentos_vista(DASHBOARD, entorno.value) == {
+            "calidad_jpeg": DASHBOARD["vista"]["calidad_jpeg"],
+            "imagen": DASHBOARD["vista"]["imagen"].get(entorno.value)}
+    assert rutas_laboratorio.argumentos_vista(DASHBOARD, "reacher")["imagen"]["ancho"] == 720
+    assert rutas_laboratorio.argumentos_vista(DASHBOARD, "cartpole")["imagen"] is None
+
+
+@pytest.mark.parametrize("entorno", ["cartpole", "reacher", "halfcheetah"])
+def test_el_trabajador_recibe_la_imagen_de_su_entorno(cliente, encolados, entorno) -> None:
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": entorno,
+                                                          "metodo": "experto"})
+    assert respuesta.status_code == 201, respuesta.json()
+    assert encolados[0]["argumentos"]["imagen"] == DASHBOARD["vista"]["imagen"].get(entorno)
+    assert "imagen" not in respuesta.json()["argumentos"]
+
+
+def test_al_reanudar_lleva_la_imagen_de_ahora(cliente_y_gestor, raiz, encolados) -> None:
+    """Un cortado de antes de vista.imagen (sin la clave) se reanuda con la de su entorno."""
+    from src.data.en_curso import escribir_argumentos, leer_argumentos
+
+    cliente, gestor = cliente_y_gestor
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": "reacher",
+                                                          "metodo": "experto"})
+    assert respuesta.status_code == 201, respuesta.json()
+    gestor.esperar(respuesta.json()["id"], 30)
+    id_cortado = respuesta.json()["argumentos"]["en_curso"]
+    carpeta = raiz / CARPETA_EN_CURSO / id_cortado
+    metodo, guardados = leer_argumentos(carpeta)
+    del guardados["imagen"]
+    escribir_argumentos(carpeta, metodo, guardados)
+    assert cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                        json={}).status_code == 201
+    assert encolados[-1]["argumentos"]["imagen"] == DASHBOARD["vista"]["imagen"]["reacher"]
+    assert leer_argumentos(carpeta)[1]["imagen"] == DASHBOARD["vista"]["imagen"]["reacher"]
+
+
 def test_lo_que_pide_el_usuario_llega_tal_cual(cliente, raiz, encolados) -> None:
     from test_trabajadores import _conjunto
 

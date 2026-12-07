@@ -24,6 +24,30 @@ laboratorio:
 # segundo, como mucho, son las del entorno (render_fps de Gymnasium).
 vista:
   calidad_jpeg: 80
+  # Tamaño (píxeles) y cámara de la imagen de los entornos de MuJoCo; los demás usan los
+  # de Gymnasium. 720 × 480 es la proporción del panel (3:2). La cámara usa los nombres
+  # de mjvCamera que aplica Gymnasium (default_camera_config): trackbodyid (cuerpo que
+  # sigue), distance, elevation y azimuth (grados) y lookat. Solo cambia lo que se ve,
+  # no la dinámica. HalfCheetah: sigue al torso desde algo más arriba que la de
+  # Gymnasium, que dejaba las patas en el borde. Reacher: desde arriba, con toda la
+  # arena a la vista. Elección propia (2026-12-07).
+  imagen:
+    halfcheetah:
+      ancho: 720
+      alto: 480
+      camara:
+        trackbodyid: 1
+        distance: 5.0
+        elevation: -10.0
+    reacher:
+      ancho: 720
+      alto: 480
+      camara:
+        trackbodyid: 0
+        distance: 0.9
+        elevation: -90.0
+        azimuth: 90.0
+        lookat: [0.0, 0.0, 0.0]
 
 # Grupo de W&B por defecto de los entrenamientos del dashboard; {entorno} se sustituye
 # por la clave del entorno (dashboard-cartpole…). El formulario puede indicar otro.

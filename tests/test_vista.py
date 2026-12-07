@@ -14,7 +14,7 @@ from src.data.entornos import crear_entorno_vectorizado
 from src.training.trpo import crear_trpo, entrenar_experto, iteracion_trpo
 from src.training.vista import CallbackVista, codificar_jpeg
 from src.utils.configuracion import resolver_configuracion
-from src.utils.reglas_config import CALIDAD_JPEG_MAXIMA, comprobar_calidad
+from src.utils.reglas_config import CALIDAD_JPEG_MAXIMA, comprobar_calidad, comprobar_imagen
 from src.utils.seed import fijar_seed
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -80,6 +80,80 @@ def test_calidades_validas(calidad):
 def test_la_calidad_del_dashboard_es_valida():
     datos = yaml.safe_load((RAIZ / "configs" / "dashboard.yaml").read_text(encoding="utf-8"))
     assert comprobar_calidad(datos["vista"]["calidad_jpeg"])
+
+
+
+# --- Tamaño y cámara de la imagen (vista.imagen) ----------------------------------------
+
+def _imagen_valida(**camara) -> dict:
+    return {"ancho": 720, "alto": 480, "camara": camara}
+
+
+def test_imagen_none_es_la_de_gymnasium():
+    assert comprobar_imagen(None) is None
+
+
+def test_imagen_valida_se_normaliza():
+    imagen = {"ancho": np.int64(720), "alto": 480,
+              "camara": {"trackbodyid": np.int64(1), "distance": 5, "elevation": -10,
+                         "azimuth": 90, "lookat": (0, 0.5, np.float32(1))}}
+    resultado = comprobar_imagen(imagen)
+    assert resultado == {"ancho": 720, "alto": 480,
+                         "camara": {"trackbodyid": 1, "distance": 5.0, "elevation": -10.0,
+                                    "azimuth": 90.0, "lookat": [0.0, 0.5, 1.0]}}
+    assert type(resultado["ancho"]) is int and type(resultado["camara"]["trackbodyid"]) is int
+    assert all(type(v) is float for v in resultado["camara"]["lookat"])
+    # Es una copia: cambiarla no toca la original.
+    resultado["camara"]["lookat"][0] = 9.0
+    assert imagen["camara"]["lookat"][0] == 0
+
+
+@pytest.mark.parametrize("camara", [{}, {"trackbodyid": -1}, {"trackbodyid": 0},
+                                    {"distance": 0.1}, {"elevation": -90},
+                                    {"azimuth": 0.0}, {"lookat": [0, 0, 0]}])
+def test_cada_clave_de_la_camara_es_opcional(camara):
+    assert comprobar_imagen(_imagen_valida(**camara))["camara"].keys() == camara.keys()
+
+
+@pytest.mark.parametrize("imagen, mensaje", [
+    ([720, 480], "exactamente"),
+    ({"ancho": 720, "alto": 480}, "exactamente"),
+    ({"ancho": 720, "alto": 480, "camara": {}, "otra": 1}, "exactamente"),
+    ({"ancho": 0, "alto": 480, "camara": {}}, "ancho"),
+    ({"ancho": 720.0, "alto": 480, "camara": {}}, "ancho"),
+    ({"ancho": True, "alto": 480, "camara": {}}, "ancho"),
+    ({"ancho": 720, "alto": -1, "camara": {}}, "alto"),
+    ({"ancho": 720, "alto": "480", "camara": {}}, "alto"),
+    ({"ancho": 720, "alto": 480, "camara": None}, "camara solo admite"),
+    (_imagen_valida(fovy=45), "camara solo admite"),
+    (_imagen_valida(trackbodyid=-2), "trackbodyid"),
+    (_imagen_valida(trackbodyid=1.0), "trackbodyid"),
+    (_imagen_valida(trackbodyid=False), "trackbodyid"),
+    (_imagen_valida(distance=0), "distance debe ser un número positivo"),
+    (_imagen_valida(distance=-1), "distance"),
+    (_imagen_valida(distance=float("nan")), "distance"),
+    (_imagen_valida(elevation="arriba"), "elevation debe ser un número"),
+    (_imagen_valida(elevation=float("inf")), "elevation"),
+    (_imagen_valida(azimuth=None), "azimuth"),
+    (_imagen_valida(lookat=[0, 0]), "lookat"),
+    (_imagen_valida(lookat=[0, 0, 0, 0]), "lookat"),
+    (_imagen_valida(lookat=[0, "a", 0]), "lookat"),
+    (_imagen_valida(lookat="000"), "lookat"),
+])
+def test_imagen_que_no_vale(imagen, mensaje):
+    with pytest.raises(ValueError, match=mensaje):
+        comprobar_imagen(imagen)
+
+
+def test_las_imagenes_del_dashboard_son_validas_y_de_mujoco():
+    """Las de configs/dashboard.yaml valen, son 3:2 como el panel y solo de MuJoCo (los
+    demás no admiten tamaño ni cámara)."""
+    datos = yaml.safe_load((RAIZ / "configs" / "dashboard.yaml").read_text(encoding="utf-8"))
+    imagenes = datos["vista"]["imagen"]
+    assert set(imagenes) == {"halfcheetah", "reacher"}
+    for imagen in imagenes.values():
+        imagen = comprobar_imagen(imagen)
+        assert imagen["ancho"] * 2 == imagen["alto"] * 3
 
 
 # --- CallbackVista ---------------------------------------------------------------------

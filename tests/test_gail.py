@@ -1718,9 +1718,9 @@ def test_reanudar_gail_crea_los_entornos_con_la_semilla_de_reanudacion(monkeypat
     usadas = []
     original = gail.crear_entorno_vectorizado
 
-    def espia(cfg, n, semilla, dibujable=False):
+    def espia(cfg, n, semilla, dibujable=False, imagen=None):
         usadas.append(semilla)
-        return original(cfg, n, semilla, dibujable)
+        return original(cfg, n, semilla, dibujable, imagen)
 
     monkeypatch.setattr(gail, "crear_entorno_vectorizado", espia)
     _entrenar_reanudable(estado_inicial=guardados[1])
@@ -1835,6 +1835,24 @@ def test_entrenar_gail_comprueba_los_argumentos_antes_de_crear_entornos(cantidad
     from src.training.gail import entrenar_gail
     with pytest.raises(ValueError, match="faltan"):
         entrenar_gail(_cfg_gail(), trayectorias[:-1], splits, 4, 0)
+
+
+def test_gail_pasa_la_imagen_al_entorno_que_dibuja(monkeypatch):
+    """dibujable e imagen pasan tal cual a crear_entorno_vectorizado (la vista)."""
+    import src.training.gail as gail
+    from src.training.gail import entrenar_gail
+    recibidos = []
+
+    def espia(cfg, n, semilla, dibujable=False, imagen=None):
+        recibidos.append((dibujable, imagen))
+        raise RuntimeError("parado")
+
+    monkeypatch.setattr(gail, "crear_entorno_vectorizado", espia)
+    imagen = {"ancho": 96, "alto": 64, "camara": {}}
+    with pytest.raises(RuntimeError, match="parado"):
+        entrenar_gail(_cfg_gail(iteraciones=6), *_datos_gail(), 4, 0, dibujable=True,
+                      imagen=imagen)
+    assert recibidos == [(True, imagen)]
 
 
 @pytest.mark.parametrize("fallo", ["iteracion", "pares"])

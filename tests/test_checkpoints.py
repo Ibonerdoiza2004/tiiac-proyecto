@@ -17,7 +17,7 @@ from src.training.checkpoints import (CLAVES_REANUDAR, comprobar_misma_config,
 ARGUMENTOS = {"entorno": "cartpole", "nombre": "Mi BC", "ajustes": {"bc": {"paciencia": 3}},
               "semilla": 7, "datos": ["a" * 12], "cantidad": None, "vista": False,
               "wandb": {"activo": False, "grupo": None}, "calidad_jpeg": 80,
-              "checkpoint": "x"}
+              "imagen": None, "checkpoint": "x"}
 
 
 def test_la_primera_vez_crea_la_carpeta_con_los_argumentos(tmp_path):
@@ -46,6 +46,7 @@ def test_con_otros_argumentos_que_definen_el_entrenamiento_no_se_reanuda(tmp_pat
 
 
 @pytest.mark.parametrize("cambio", [{"vista": True}, {"calidad_jpeg": 50},
+                                    {"imagen": {"ancho": 720, "alto": 480, "camara": {}}},
                                     {"wandb": {"activo": True, "grupo": "g"}},
                                     {"checkpoint": "y"}])
 def test_lo_que_no_cambia_el_entrenamiento_puede_cambiar(tmp_path, cambio):

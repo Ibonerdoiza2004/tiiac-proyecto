@@ -81,7 +81,8 @@ class RunFalso:
 def _argumentos(tmp_path: Path, **cambios) -> dict:
     """Argumentos de un experto de CartPole con los tamaños del smoke."""
     argumentos = {"ruta_config": str(CONFIG), "biblioteca": str(tmp_path / "biblioteca"),
-                  "calidad_jpeg": 80, "entorno": "cartpole", "nombre": "Mi experto",
+                  "calidad_jpeg": 80, "imagen": None, "entorno": "cartpole",
+                  "nombre": "Mi experto",
                   "ajustes": copy.deepcopy(SMOKE), "semilla": 123, "vista": False,
                   "wandb": {"activo": False, "grupo": None}, "huella_config": None,
                   "checkpoint": None}
@@ -117,6 +118,9 @@ def test_argumentos_validos(tmp_path):
     (lambda a: a.update(huella_config="A" * 64), "huella_config"),
     (lambda a: a.update(huella_config=3), "huella_config"),
     (lambda a: a.pop("huella_config"), "exactamente"),
+    (lambda a: a.pop("imagen"), "exactamente"),
+    (lambda a: a.update(imagen={"ancho": 0, "alto": 480, "camara": {}}), "imagen: ancho"),
+    (lambda a: a.update(imagen=[720, 480]), "imagen: .*exactamente"),
 ])
 def test_argumentos_no_validos(tmp_path, cambio, mensaje):
     argumentos = _argumentos(tmp_path)
@@ -814,7 +818,7 @@ def modelos(tmp_path_factory) -> tuple[Path, dict[str, str]]:
 
 def _argumentos_comparar(raiz: Path, modelos: list[str], **cambios) -> dict:
     argumentos = {"ruta_config": str(CONFIG), "biblioteca": str(raiz), "calidad_jpeg": 80,
-                  "entorno": "cartpole", "modelos": modelos, "aleatorio": True,
+                  "imagen": None, "entorno": "cartpole", "modelos": modelos, "aleatorio": True,
                   "partidas": 3, "semilla": None, "vista": False}
     argumentos.update(cambios)
     return argumentos
@@ -850,6 +854,7 @@ def test_argumentos_de_comparacion_validos(tmp_path):
     ({"biblioteca": ""}, "biblioteca"),
     ({"semilla": -1}, "semilla"), ({"semilla": True}, "semilla"), ({"semilla": 1.5}, "semilla"),
     ({"semilla": "9000"}, "semilla"),
+    ({"imagen": {"ancho": 720, "alto": 480, "camara": {"distance": 0}}}, "imagen: distance"),
 ])
 def test_argumentos_de_comparacion_que_no_valen(tmp_path, cambio, mensaje):
     with pytest.raises(ValueError, match=mensaje):
@@ -865,6 +870,58 @@ def test_argumentos_de_comparacion_que_no_valen(tmp_path, cambio, mensaje):
 def test_argumentos_de_comparacion_con_claves_de_mas_o_de_menos(argumentos):
     with pytest.raises(ValueError, match="exactamente"):
         comprobar_argumentos_comparacion(argumentos)
+
+
+class _Parado(Exception):
+    """Lo lanza el espía en lugar de entrenar."""
+
+
+@pytest.mark.parametrize("metodo", ["experto", "gail"])
+def test_el_entrenador_recibe_la_imagen(tmp_path, monkeypatch, metodo):
+    """La imagen de los argumentos llega al entrenador, que crea con ella el entorno que
+    dibuja la vista."""
+    imagen = {"ancho": 96, "alto": 64, "camara": {}}
+    recibidas = []
+
+    def espia(*args, **kwargs):
+        recibidas.append(kwargs.get("imagen"))
+        raise _Parado
+
+    if metodo == "experto":
+        monkeypatch.setattr(trabajadores, "entrenar_experto", espia)
+        argumentos, tarea = _argumentos(tmp_path, imagen=imagen), tarea_entrenar_experto
+    else:
+        monkeypatch.setattr(trabajadores, "entrenar_gail", espia)
+        raiz = tmp_path / "biblioteca"
+        argumentos = _argumentos_imitacion(tmp_path, [_conjunto(raiz)], imagen=imagen)
+        tarea = tarea_entrenar_gail
+    with pytest.raises(_Parado):
+        tarea(argumentos, CanalFalso())
+    assert recibidas == [imagen]
+
+
+def test_la_comparacion_dibuja_con_la_imagen_pedida(tmp_path):
+    """En Reacher, la vista sale con el tamaño de vista.imagen; los retornos, los mismos
+    que con la imagen de Gymnasium."""
+    import io
+
+    from PIL import Image
+
+    imagen = {"ancho": 96, "alto": 64, "camara": {"trackbodyid": 0, "distance": 0.9,
+                                                  "elevation": -90.0}}
+
+    def comparar(con_imagen: bool) -> tuple[list[tuple[int, int]], dict]:
+        canal = CanalFalso()
+        resultado = tarea_comparar(_argumentos_comparar(
+            tmp_path, [], entorno="reacher", partidas=1, vista=True,
+            imagen=imagen if con_imagen else None), canal)
+        return [Image.open(io.BytesIO(datos)).size for datos in canal.imagenes], resultado
+
+    tamanos, resultado = comparar(True)
+    assert tamanos and set(tamanos) == {(96, 64)}
+    tamanos_gym, resultado_gym = comparar(False)
+    assert set(tamanos_gym) == {(480, 480)}
+    assert resultado == resultado_gym
 
 
 def test_compara_como_la_evaluacion_de_la_e1(modelos):

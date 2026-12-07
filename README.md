@@ -637,9 +637,13 @@ se indique en la petición.
 La vista en directo de un entrenamiento dibuja una de sus partidas mientras entrena
 (`src/training/vista.py`), como mucho a las imágenes por segundo del entorno
 (`render_fps`); si el entrenamiento va más rápido, se salta imágenes. Cada imagen va en
-JPEG con la calidad de `vista.calidad_jpeg` en `configs/dashboard.yaml`. Dibujar no
-cambia el entrenamiento: con la vista encendida, apagada o cambiando en marcha salen los
-mismos pesos.
+JPEG con la calidad de `vista.calidad_jpeg` en `configs/dashboard.yaml`. En HalfCheetah y
+Reacher, `vista.imagen` fija también el tamaño (720 × 480, la proporción del panel) y la
+cámara: la de HalfCheetah sigue al torso con el cuerpo entero a la vista y la de Reacher
+mira desde arriba; los demás entornos dibujan con los de Gymnasium. Lo mismo vale para
+las sesiones y las comparaciones. Dibujar no cambia el entrenamiento: con la vista
+encendida, apagada o cambiando en marcha, o con otro tamaño o cámara, salen los mismos
+pesos.
 
 Los entrenamientos del dashboard los hacen los trabajadores de
 `src/training/trabajadores.py`, que el gestor ejecuta en un proceso propio con las

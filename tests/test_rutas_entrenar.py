@@ -134,7 +134,8 @@ def test_un_bc_por_la_api_es_el_del_trabajador(app, tmp_path):
     final = gestor.esperar(respuesta.json()["id"], LIMITE)
     directo = tarea_entrenar_bc({
         "ruta_config": str(tmp_path / "configs" / "default.yaml"), "biblioteca": str(raiz),
-        "calidad_jpeg": 80, "entorno": "cartpole", "nombre": publicos["nombre"], "ajustes": {},
+        "calidad_jpeg": 80, "imagen": None, "entorno": "cartpole", "nombre": publicos["nombre"],
+        "ajustes": {},
         "semilla": publicos["semilla"], "vista": False,
         "wandb": {"activo": False, "grupo": None}, "huella_config": None, "checkpoint": None,
         "datos": datos,
