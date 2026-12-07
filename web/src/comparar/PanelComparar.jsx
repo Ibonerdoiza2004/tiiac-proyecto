@@ -245,7 +245,7 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
       <div className="anteriores">
         <div className="anteriores-cabecera">
           <h3 id={`${id}-anteriores`}>Comparaciones anteriores de {nombre}</h3>
-          <button type="button" className="enlace" onClick={anteriores.recargar}>Actualizar</button>
+          <button type="button" className="actualizar" onClick={anteriores.recargar}>Actualizar</button>
         </div>
         {anteriores.error ? (
           <p className="error" role="alert">No se pudo cargar la lista ({anteriores.error}).</p>

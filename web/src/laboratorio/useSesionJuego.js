@@ -234,12 +234,24 @@ export default function useSesionJuego(api) {
     esperaFin.current = setTimeout(() => abandonar(FIN_SIN_RESPUESTA), ESPERA_FIN_MS);
   }, [abandonar, ordenar]);
 
+  // Tras guardar o descartar, la sesión ya no existe: los contadores y la vista vuelven a
+  // como estaban antes de empezarla.
+  const limpiar = useCallback(() => {
+    setSesion(null);
+    setEstado(ESTADO_INICIAL);
+    setImagen(null);
+    setTerminadas([]);
+    setPartidas([]);
+    ultimo.current = null;
+  }, []);
+
   const guardar = useCallback(async (nombre, indices) => {
     setFase(FASES.GUARDANDO);
     setError(null);
     try {
       const resultado = await api.guardar(sesion.id, { nombre: nombre.trim(), partidas: indices });
       if (montado.current) {
+        limpiar();
         setGuardado(resultado);
         setFase(FASES.GUARDADA);
       }
@@ -249,22 +261,22 @@ export default function useSesionJuego(api) {
         setError(mensajeDe(e));
       }
     }
-  }, [api, sesion]);
+  }, [api, limpiar, sesion]);
 
   const descartar = useCallback(async () => {
     setError(null);
     try {
       await api.descartar(sesion.id);
       if (montado.current) {
+        limpiar();
         setFase(FASES.INACTIVA);
-        setPartidas([]);
       }
     } catch (e) {
       if (montado.current) {
         setError(mensajeDe(e));
       }
     }
-  }, [api, sesion]);
+  }, [api, limpiar, sesion]);
 
   return { fase, sesion, estado, imagen, terminadas, partidas, guardado,
     error: AVISOS.has(error) ? null : error, aviso: AVISOS.has(error) ? error : null,

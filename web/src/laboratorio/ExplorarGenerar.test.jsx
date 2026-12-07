@@ -162,6 +162,12 @@ describe('Jugar tú', () => {
     expect(screen.getByText(/Guardado «mis partidas»: 1 partida y \d+ pares/)).toBeInTheDocument();
     expect(ocupado).toHaveBeenLastCalledWith(false);
     expect(boton('Iniciar sesión')).toBeEnabled();
+    // Regresión: los contadores y la imagen se quedaban con los de la sesión guardada.
+    expect(screen.getByText('Partida').nextElementSibling).toHaveTextContent(/^1$/);
+    expect(screen.getByText('Puntuación').nextElementSibling).toHaveTextContent(/^0$/);
+    expect(contador('Pares recogidos')).toBe(0);
+    expect(contador('Partidas terminadas')).toBe(0);
+    expect(screen.queryByRole('img', { name: /última imagen/ })).toBeNull();
   });
 
   it('cualquier tecla empieza la partida; en CartPole, sin tecla de control sigue parada', async () => {
@@ -406,6 +412,12 @@ describe('Ver agente', () => {
     await avanzar(0);
     expect(api.descartar).toHaveBeenCalledOnce();
     expect(boton('Ver al experto')).toBeEnabled();
+    // Regresión: se quedaban «2 / 2», la puntuación y las partidas de la sesión descartada.
+    expect(screen.getByText('Partida').nextElementSibling).toHaveTextContent(/^1$/);
+    expect(screen.getByText('Puntuación').nextElementSibling).toHaveTextContent(/^0$/);
+    expect(contador('Pares recogidos')).toBe(0);
+    expect(contador('Partidas terminadas')).toBe(0);
+    expect(screen.queryByRole('img', { name: /última imagen/ })).toBeNull();
   });
 
   it('sin vista juega a toda velocidad, sin imágenes', async () => {

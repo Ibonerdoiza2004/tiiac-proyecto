@@ -22,6 +22,26 @@ const NOMBRES = Object.freeze({
 });
 
 /**
+ * Medidas que tienen ficha con su último valor encima de la curva: las que mejor resumen
+ * cómo va cada método (puntuaciones, recompensa y aciertos del discriminador de GAIL,
+ * pérdidas y acierto de BC).
+ */
+const PRINCIPALES = new Set(['trpo/retorno_real_medio', 'trpo/recompensa_gail_media',
+  'evaluacion/retorno_medio', 'validacion/retorno_medio', 'discriminador/acierto_experto',
+  'discriminador/acierto_agente', 'bc/train/perdida', 'bc/val/perdida', 'bc/val/acierto']);
+
+/**
+ * Las medidas principales que han llegado, en el orden de ordenarMedidas (el mismo que el
+ * desplegable, así que la curva que se dibuja al empezar suele ser la de la primera ficha).
+ *
+ * @param {string[]} medidas
+ * @returns {string[]}
+ */
+export function medidasPrincipales(medidas) {
+  return ordenarMedidas(medidas).filter((m) => PRINCIPALES.has(m));
+}
+
+/**
  * Medidas en el orden en que se ofrecen: primero las conocidas (en el orden de NOMBRES,
  * que pone delante las que más dicen) y después las demás, como llegaron.
  *
@@ -127,4 +147,43 @@ export function formatearCifra(valor) {
     return '—';
   }
   return Number.isInteger(valor) ? valor.toLocaleString('es-ES') : formatearNumero(valor);
+}
+
+/**
+ * Duración legible en español: «45 s», «1 min 5 s», «2 h 3 min».
+ *
+ * @param {number} segundos
+ * @returns {string} «—» si no es un número finito no negativo.
+ */
+export function formatearDuracion(segundos) {
+  if (typeof segundos !== 'number' || !Number.isFinite(segundos) || segundos < 0) {
+    return '—';
+  }
+  const total = Math.floor(segundos);
+  const horas = Math.floor(total / 3600);
+  const minutos = Math.floor((total % 3600) / 60);
+  const resto = total % 60;
+  if (horas) {
+    return minutos ? `${horas} h ${minutos} min` : `${horas} h`;
+  }
+  if (minutos) {
+    return resto ? `${minutos} min ${resto} s` : `${minutos} min`;
+  }
+  return `${resto} s`;
+}
+
+/**
+ * Segundos que lleva o llevó un trabajo desde que arrancó (incluye el tiempo en pausa).
+ *
+ * @param {{iniciado?: number | null, terminado?: number | null} | null} trabajo Horas del
+ *   servidor, en segundos desde 1970.
+ * @param {number} ahora Hora actual, en segundos desde 1970.
+ * @returns {number | null} null si todavía no ha arrancado (en cola).
+ */
+export function segundosTranscurridos(trabajo, ahora) {
+  if (typeof trabajo?.iniciado !== 'number') {
+    return null;
+  }
+  const fin = typeof trabajo.terminado === 'number' ? trabajo.terminado : ahora;
+  return Math.max(0, fin - trabajo.iniciado);
 }

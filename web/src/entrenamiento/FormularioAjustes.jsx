@@ -13,7 +13,8 @@ const AVANZADO = 'avanzado';
 /**
  * Hiperparámetros generados a partir del esquema que manda el backend: una sección
  * plegable por sección de configs/, con su título, y cada campo con su nombre corto, su
- * ayuda, su clave de configs/ y el valor del perfil (textos de configs/dashboard.yaml). La
+ * ayuda y el valor del perfil (textos de configs/dashboard.yaml); la clave de configs/ de
+ * cada sección y campo sale solo al pasar el ratón por su nombre (title). La
  * primera sección empieza abierta, las demás se abren a mano y una con errores se abre
  * sola. Los campos avanzados se ocultan hasta pedirlos, salvo los cambiados o con error;
  * una sección sin ningún campo a la vista no se muestra.
@@ -73,7 +74,7 @@ export default function FormularioAjustes({ esquema, valores, errores, alCambiar
           <details key={seccion.clave} className="ajustes-seccion" open={abiertas.has(seccion.clave)}
             onToggle={(e) => alternar(seccion.clave, e.currentTarget.open)}>
             <summary>
-              <span>{seccion.titulo ?? seccion.clave} <code className="apagado">{seccion.clave}</code></span>
+              <span title={seccion.clave}>{seccion.titulo ?? seccion.clave}</span>
               <span className="apagado">
                 {[ocultos ? `${contar(ocultos, 'avanzado oculto', 'avanzados ocultos')}` : '', cambios ? contar(cambios, 'cambiado', 'cambiados') : ''].filter(Boolean).join(' · ')}
               </span>
@@ -85,19 +86,20 @@ export default function FormularioAjustes({ esquema, valores, errores, alCambiar
               const valor = valores[id] ?? aFormulario(campo, campo.valor);
               const error = errores[id];
               const distinto = cambiado(campo, valor);
-              const describe = [`${dom}-ayuda`, error ? `${dom}-error` : null].filter(Boolean).join(' ');
-              const comun = { id: dom, 'aria-invalid': Boolean(error), 'aria-describedby': describe };
+              const describe = [campo.ayuda ? `${dom}-ayuda` : null, error ? `${dom}-error` : null]
+                .filter(Boolean).join(' ');
+              const comun = { id: dom, 'aria-invalid': Boolean(error), 'aria-describedby': describe || undefined };
               return (
                 <div key={id} className={`ajuste${distinto ? ' ajuste-cambiado' : ''}`}>
                   {campo.tipo === 'booleano' ? (
-                    <label className="ajuste-casilla" htmlFor={dom}>
+                    <label className="ajuste-casilla" htmlFor={dom} title={campo.clave}>
                       <input type="checkbox" {...comun} checked={Boolean(valor)}
                         onChange={(e) => alCambiar(id, e.target.checked)} />
                       {campo.etiqueta ?? campo.clave}
                     </label>
                   ) : (
                     <>
-                      <label htmlFor={dom}>{campo.etiqueta ?? campo.clave}</label>
+                      <label htmlFor={dom} title={campo.clave}>{campo.etiqueta ?? campo.clave}</label>
                       {campo.tipo === 'opcion' ? (
                         <select {...comun} value={valor} onChange={(e) => alCambiar(id, e.target.value)}>
                           {campo.opciones.map((opcion) => <option key={opcion} value={opcion}>{opcion}</option>)}
@@ -112,9 +114,7 @@ export default function FormularioAjustes({ esquema, valores, errores, alCambiar
                   {distinto ? (
                     <span className="ajuste-perfil">Perfil: {String(aFormulario(campo, campo.valor))}</span>
                   ) : null}
-                  <p className="nota" id={`${dom}-ayuda`}>
-                    {campo.ayuda ? `${campo.ayuda} ` : ''}<code className="apagado">{campo.clave}</code>
-                  </p>
+                  {campo.ayuda ? <p className="nota" id={`${dom}-ayuda`}>{campo.ayuda}</p> : null}
                   {error ? <p className="error" id={`${dom}-error`}>{error}</p> : null}
                 </div>
               );

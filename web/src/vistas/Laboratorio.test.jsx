@@ -138,7 +138,8 @@ describe('cambio de entorno', () => {
     fireEvent.change(screen.getByLabelText('Nombre del conjunto'), { target: { value: 'mio' } });
     await pulsar('Guardar en la biblioteca');
     expect(screen.getByText(/Guardado «mio»/)).toBeInTheDocument();
-    expect(screen.getByAltText(/última imagen/)).toBeInTheDocument();
+    // Al guardar, la imagen de la sesión ya se quita (contadores y vista a cero).
+    expect(screen.queryByAltText(/última imagen/)).toBeNull();
 
     vista.rerender(<Laboratorio entorno={destino} api={api} apiEntrenamiento={ENTRENAMIENTO} />);
     await act(async () => {});

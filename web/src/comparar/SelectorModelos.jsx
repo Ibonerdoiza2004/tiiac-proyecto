@@ -2,10 +2,12 @@ import { TIPOS_MODELO } from '../api/comparar.js';
 
 const TITULOS = { experto: 'Expertos', gail: 'GAIL', bc: 'BC' };
 const ORIGENES = { congelado: 'congelado', entrega: 'del experimento', dashboard: 'del dashboard' };
+// Por nombre, con los números en su orden («BC · 4 partidas» antes que «BC · 10 partidas»).
+const porNombre = new Intl.Collator('es', { numeric: true });
 
 /**
- * Modelos de la biblioteca del entorno, agrupados por tipo, más el agente aleatorio como
- * referencia. Los que no son válidos se muestran desactivados con el motivo.
+ * Modelos de la biblioteca del entorno, agrupados por tipo (expertos, GAIL y BC) y por
+ * nombre dentro de cada tipo, más el agente aleatorio como referencia. Los que no son válidos se muestran desactivados con el motivo.
  *
  * @param {object} props
  * @param {import('../api/comparar.js').ElementoBiblioteca[] | null} props.modelos null mientras carga.
@@ -30,7 +32,8 @@ export default function SelectorModelos({ modelos, error, elegidos, aleatorio, a
       ) : null}
       <div className="modelos-grupos">
         {TIPOS_MODELO.map((tipo) => {
-          const delTipo = (modelos ?? []).filter((m) => m.tipo === tipo);
+          const delTipo = (modelos ?? []).filter((m) => m.tipo === tipo)
+            .sort((a, b) => porNombre.compare(a.nombre, b.nombre) || porNombre.compare(a.id, b.id));
           return delTipo.length ? (
             <div key={tipo} className="modelos-grupo">
               <h3>{TITULOS[tipo]}</h3>
@@ -57,7 +60,7 @@ export default function SelectorModelos({ modelos, error, elegidos, aleatorio, a
           </label>
         </div>
       </div>
-      <button type="button" className="enlace" onClick={alActualizar}>Actualizar la biblioteca</button>
+      <button type="button" className="actualizar" onClick={alActualizar}>Actualizar la biblioteca</button>
     </fieldset>
   );
 }

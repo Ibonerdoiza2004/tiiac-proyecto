@@ -4,13 +4,14 @@ import { METODOS, METODOS_CON_DATOS, METODOS_CON_VISTA } from '../api/entrenamie
 import { ESTADOS_TRABAJO } from '../api/trabajos.js';
 import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
+import useReloj from '../componentes/useReloj.js';
 import { LARGO_GRUPO, LARGO_NOMBRE, leerGrupo, leerNombre, leerSemilla } from '../componentes/validar.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
 import { contar } from '../laboratorio/revision.js';
 import { duracionDeAjustes, duracionEditada, valoresIniciales, validarAjustes } from './ajustes.js';
 import Curvas from './Curvas.jsx';
-import { formatearCifra } from './curvas.js';
+import { formatearCifra, formatearDuracion, segundosTranscurridos } from './curvas.js';
 import ElegirCantidad, { leerCantidad } from './ElegirCantidad.jsx';
 import EntrenamientosCortados from './EntrenamientosCortados.jsx';
 import EntrenamientosEnMarcha from './EntrenamientosEnMarcha.jsx';
@@ -146,6 +147,10 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
       : entreno.estado === ESTADOS_TRABAJO.EN_COLA ? 'En cola: esperando un hueco libre'
         : entreno.pausado ? 'Pausado' : 'Entrenando');
   const enMarcha = fase === FASES_ENTRENO.ENTRENANDO && entreno.estado !== ESTADOS_TRABAJO.EN_COLA;
+  // Tiempo desde que arrancó en el servidor (con las pausas); se actualiza cada segundo
+  // mientras sigue.
+  const ahora = useReloj(fase === FASES_ENTRENO.ENTRENANDO && typeof trabajo?.terminado !== 'number');
+  const transcurrido = segundosTranscurridos(trabajo, ahora);
   const cerrado = fase === FASES_ENTRENO.TERMINADO || fase === FASES_ENTRENO.DESCONECTADO;
 
   return (
@@ -271,8 +276,15 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
             <div style={{ width: `${porcentaje}%` }} />
           </div>
           <p className="nota">
-            {formatearCifra(entreno.paso)}{total ? ` / ${formatearCifra(total)}` : ''} {unidad}
-            {total ? ` · ${porcentaje} %` : ''}
+            <span>
+              {formatearCifra(entreno.paso)}{total ? ` / ${formatearCifra(total)}` : ''} {unidad}
+              {total ? ` · ${porcentaje} %` : ''}
+            </span>
+            {transcurrido !== null ? (
+              <span className="transcurrido" title="Desde que empezó, con las pausas">
+                {' · '}{formatearDuracion(transcurrido)}
+              </span>
+            ) : null}
           </p>
 
           {conVista && !cerrado && fase !== FASES_ENTRENO.PREPARANDO ? (

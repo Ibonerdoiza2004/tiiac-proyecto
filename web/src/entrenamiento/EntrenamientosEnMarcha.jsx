@@ -45,7 +45,7 @@ export default function EntrenamientosEnMarcha({ api, entorno, metodos, version,
           </li>
         ))}
       </ul>
-      <button type="button" onClick={lista.recargar}>Actualizar la lista</button>
+      <button type="button" className="actualizar" onClick={lista.recargar}>Actualizar la lista</button>
     </div>
   );
 }

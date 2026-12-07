@@ -270,30 +270,39 @@ h2 {
   overflow: hidden;
 }
 
+/* En Comparar la vista no ocupa toda la página: como mucho el ancho de las imágenes de
+   MuJoCo (720 px, configs/dashboard.yaml), parecido al de la vista del Laboratorio, y centrada. */
+.comparar .escena {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
 .escena img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
+/* Etiquetas discretas sobre la imagen, sin borde para tapar lo menos posible; el fondo
+   translúcido, como el del aviso de abajo, las deja leer también sobre una imagen clara. */
 .escena-etiqueta,
 .escena-estado {
   position: absolute;
-  top: 10px;
+  top: 8px;
+  padding: 2px 6px;
   font-size: 11px;
   color: var(--apagado);
+  background: rgba(0, 0, 0, 0.6);
 }
 
 .escena-etiqueta {
-  left: 12px;
+  left: 8px;
 }
 
 .escena-estado {
-  right: 10px;
-  padding: 3px 7px;
+  right: 8px;
   color: var(--tinta);
-  background: var(--superficie);
-  border: 1px solid var(--linea);
 }
 
 .escena-vacia,
@@ -504,9 +513,16 @@ button:not(:disabled):hover {
 }
 
 .ajustes-pie button,
-.datos-pie button {
+.datos-pie button,
+.actualizar {
   padding: 5px 10px;
   font-size: 12px;
+}
+
+/* «Actualizar» de las listas: el mismo botón pequeño en Entrenar, Comparar y Biblioteca. */
+.actualizar {
+  justify-self: start;
+  align-self: start;
 }
 
 .datos {
@@ -558,6 +574,34 @@ button:not(:disabled):hover {
   padding: 10px 12px;
   background: var(--superficie);
   border: 1px solid var(--linea);
+}
+
+.fichas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ficha {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 11px;
+  color: var(--apagado);
+  background: #000;
+  border: 1px solid var(--linea);
+}
+
+.ficha strong {
+  font-size: 16px;
+  color: var(--tinta);
+}
+
+.ficha[aria-pressed='true'] {
+  color: var(--tinta);
+  border-color: var(--tinta);
 }
 
 .curvas svg {
@@ -666,10 +710,9 @@ button:not(:disabled):hover {
   font-size: 12px;
 }
 
+/* Los nombres largos («Experto congelado · …») ocupan las líneas que hagan falta. */
 .barra-fila > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .barra-pista {
@@ -1012,4 +1055,8 @@ button:not(:disabled):hover {
   select {
     font-size: 16px;
   }
+}
+
+.cortados > .enlace {
+  margin-top: 6px;
 }
