@@ -26,6 +26,10 @@ export default function Laboratorio({ entorno, api, apiEntrenamiento, alCambiarO
   const avisarExplorar = useCallback((ocupado) => setOcupados((o) => ({ ...o, explorar: ocupado })), []);
   const avisarImitar = useCallback((ocupado) => setOcupados((o) => ({ ...o, imitar: ocupado })), []);
   const ocupado = ocupados.explorar || ocupados.imitar;
+  // Conjuntos guardados jugando: cada uno refresca las listas del panel de entrenar, como
+  // volver a la pestaña.
+  const [guardados, setGuardados] = useState(0);
+  const contarGuardado = useCallback(() => setGuardados((n) => n + 1), []);
 
   useEffect(() => {
     alCambiarOcupado?.(ocupado);
@@ -35,12 +39,12 @@ export default function Laboratorio({ entorno, api, apiEntrenamiento, alCambiarO
     <section aria-label="Laboratorio" className="rejilla-dos">
       {/* Con key, cada entorno empieza sin la imagen, los contadores ni los avisos del anterior. */}
       <ExplorarGenerar key={entorno} entorno={entorno} api={api} apiEntrenamiento={apiEntrenamiento}
-        alCambiarOcupado={avisarExplorar} />
+        alCambiarOcupado={avisarExplorar} alGuardar={contarGuardado} />
       <article className="panel" aria-labelledby="panel-entrenar">
         <h2 id="panel-entrenar">Entrenar e imitar</h2>
         <p className="nota">Entrena GAIL o BC con las demostraciones que elijas.</p>
         <PanelEntrenamiento key={entorno} entorno={entorno} api={apiEntrenamiento} metodos={IMITAR}
-          alCambiarOcupado={avisarImitar} visita={visita} />
+          alCambiarOcupado={avisarImitar} visita={visita + guardados} />
       </article>
     </section>
   );

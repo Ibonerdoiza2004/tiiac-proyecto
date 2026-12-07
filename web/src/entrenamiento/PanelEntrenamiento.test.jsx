@@ -98,6 +98,20 @@ describe('formulario', () => {
     expect(within(form).getByText(/Dura 13.?000 pasos\./)).toBeInTheDocument();
   });
 
+  it.each([
+    ['20480', '2048', 'Dura 20.480 pasos.'],
+    ['25000000', '2048', 'Dura 25.001.984 pasos.'],
+    ['123457', '1', 'Dura 123.457 pasos.'],
+  ])('«Dura» da los pasos exactos (%s pasos, bloques de %s)', async (pasos, bloque, texto) => {
+    // Regresión: salía con tres cifras significativas (20 480 → «20.500»).
+    const api = simulada();
+    await montar(api, ['experto']);
+    const form = formulario('Experto (TRPO)');
+    escribir(within(form).getByLabelText('Pasos por iteración'), bloque);
+    escribir(within(form).getByLabelText('Pasos de entrenamiento'), pasos);
+    expect(within(form).getByText(texto, { exact: false })).toBeInTheDocument();
+  });
+
   it('BC no tiene vista y el experto no tiene datos', async () => {
     const api = simulada();
     await montar(api);

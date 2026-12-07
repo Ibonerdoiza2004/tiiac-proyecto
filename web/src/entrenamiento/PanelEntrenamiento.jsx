@@ -9,7 +9,7 @@ import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
 import { duracionDeAjustes, duracionEditada, valoresIniciales, validarAjustes } from './ajustes.js';
 import Curvas from './Curvas.jsx';
-import { formatearNumero } from './curvas.js';
+import { formatearCifra } from './curvas.js';
 import ElegirCantidad, { leerCantidad } from './ElegirCantidad.jsx';
 import EntrenamientosCortados from './EntrenamientosCortados.jsx';
 import EntrenamientosEnMarcha from './EntrenamientosEnMarcha.jsx';
@@ -194,7 +194,7 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
               <>
                 <p className="nota">
                   Valores del perfil de {nombre}; cambia los que quieras.
-                  {totalFormulario ? ` Dura ${formatearNumero(totalFormulario)} ${unidadFormulario}.` : ''}
+                  {totalFormulario ? ` Dura ${formatearCifra(totalFormulario)} ${unidadFormulario}.` : ''}
                 </p>
                 <FormularioAjustes key={esquema.datos.metodo} esquema={esquema.datos} valores={valores}
                   errores={intentado ? revision.errores : {}}
@@ -265,7 +265,7 @@ export default function PanelEntrenamiento({ entorno, api, metodos, alCambiarOcu
             <div style={{ width: `${porcentaje}%` }} />
           </div>
           <p className="nota">
-            {formatearNumero(entreno.paso)}{total ? ` / ${formatearNumero(total)}` : ''} {unidad}
+            {formatearCifra(entreno.paso)}{total ? ` / ${formatearCifra(total)}` : ''} {unidad}
             {total ? ` · ${porcentaje} %` : ''}
           </p>
 

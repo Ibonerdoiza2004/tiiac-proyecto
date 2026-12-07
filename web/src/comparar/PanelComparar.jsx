@@ -6,7 +6,7 @@ import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
-import { partidasCompletas, resumir } from './estadisticas.js';
+import { enJuego, partidasCompletas, resumir } from './estadisticas.js';
 import Resultados from './Resultados.jsx';
 import SelectorModelos from './SelectorModelos.jsx';
 import useComparacion, { FASES_COMPARACION } from './useComparacion.js';
@@ -133,6 +133,11 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
     [FASES_COMPARACION.DESCONECTADA]: 'Sin conexión', [FASES_COMPARACION.INEXISTENTE]: 'No existe' }[fase]
     ?? ETIQUETAS_ESTADO[estadoTrabajo] ?? 'Conectando…';
   const siguiendo = fase === FASES_COMPARACION.SIGUIENDO;
+  const jugando = siguiendo && !trabajo?.resultado
+    ? enJuego(comp.acumulado, participantes, total) : null;
+  const textoJugando = jugando
+    ? `Juega ${nombreDe(jugando.modelo)} · partida ${jugando.partida + 1}${total ? ` de ${total}` : ''}`
+    : undefined;
 
   return (
     <div className="comparar">
@@ -203,7 +208,8 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
             </label>
           ) : null}
           {comp.vista && siguiendo ? (
-            <VistaEntorno imagen={comp.imagen} nombre={nombre} vacia="Esperando la primera imagen…" />
+            <VistaEntorno imagen={comp.imagen} nombre={nombre} vacia="Esperando la primera imagen…"
+              aviso={textoJugando} />
           ) : null}
 
           <Resultados resumenes={resumir(comp.acumulado, participantes)} nombre={nombreDe}

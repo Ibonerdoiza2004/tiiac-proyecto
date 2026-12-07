@@ -91,6 +91,14 @@ describe('formulario', () => {
     expect(resultado.valido).toBe(false);
     expect(Object.keys(resultado.errores).sort()).toEqual(['gail.discriminador.lr', 'gail.n']);
     expect(resultado.ajustes).toEqual({});
+    // Regresión: decía «Sin cambios respecto al perfil» con dos valores cambiados (no válidos).
+    expect(resultado.cambiados).toBe(2);
+  });
+
+  it('cuenta juntos los cambios válidos y los que no valen', () => {
+    const valores = { ...valoresIniciales(ESQUEMA), 'gail.n': '0', 'experto.trpo.r': '-80' };
+    expect(validarAjustes(ESQUEMA, valores)).toMatchObject({ valido: false, cambiados: 2,
+      ajustes: { experto: { trpo: { r: -80 } } } });
   });
 
   it('un campo que falta en el formulario vale lo del perfil', () => {

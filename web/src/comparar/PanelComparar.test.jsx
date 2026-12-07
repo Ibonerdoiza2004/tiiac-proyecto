@@ -553,6 +553,22 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     expect(screen.getByRole('img')).toBeInTheDocument();
   });
 
+  it('la vista dice qué modelo juega y qué partida', async () => {
+    // Regresión: con varios modelos no se sabía de quién era la imagen.
+    const { socket } = await enMarcha({ vista: true });
+    expect(screen.getByText('Juega Experto congelado · partida 1 de 2')).toBeInTheDocument();
+    socket.recibir(progreso('exp', 0, 500));
+    await avanzar(0);
+    expect(screen.getByText('Juega Aleatorio · partida 1 de 2')).toBeInTheDocument();
+    socket.recibir(progreso('aleatorio', 0, 20));
+    await avanzar(0);
+    expect(screen.getByText('Juega Experto congelado · partida 2 de 2')).toBeInTheDocument();
+    socket.recibir(progreso('exp', 1, 500));
+    socket.recibir(progreso('aleatorio', 1, 15));
+    await avanzar(0);
+    expect(screen.queryByText(/^Juega /)).toBeNull();
+  });
+
   it('un mensaje desconocido se avisa sin cortar la comparación', async () => {
     const { socket } = await enMarcha();
     socket.recibir({ nada: 1 });

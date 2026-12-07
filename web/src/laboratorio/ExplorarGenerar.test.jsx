@@ -148,9 +148,11 @@ describe('Jugar tú', () => {
     expect(casillas).toHaveLength(2);
     expect(within(revision).queryAllByRole('spinbutton')).toHaveLength(0);
 
-    await usuario.click(within(revision).getByRole('button', { name: 'Guardar en la biblioteca' }));
-    expect(screen.getByText('Escribe un nombre para el conjunto.')).toBeInTheDocument();
-    expect(api.guardar).not.toHaveBeenCalled();
+    // Sin nombre, el de por defecto (antes salía un ejemplo fijo, «cartpole_humano_1», y vacío
+    // daba error).
+    const nombreConjunto = within(revision).getByRole('textbox', { name: 'Nombre del conjunto' });
+    expect(nombreConjunto).toHaveAttribute('placeholder',
+      expect.stringMatching(/^Por defecto: Partidas a mano · CartPole · \d\d\/\d\d \d\d:\d\d$/));
 
     await usuario.click(casillas[0]);
     await usuario.type(within(revision).getByRole('textbox', { name: 'Nombre del conjunto' }), 'mis partidas');

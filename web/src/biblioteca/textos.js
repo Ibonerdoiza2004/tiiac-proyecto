@@ -4,7 +4,10 @@
  */
 
 import { LARGO_NOMBRE } from '../api/biblioteca.js';
-import { formatearNumero } from '../entrenamiento/curvas.js';
+import { formatearCifra, formatearNumero } from '../entrenamiento/curvas.js';
+
+// Aquí la usan la Biblioteca y el Laboratorio; vive con formatearNumero.
+export { formatearCifra };
 
 export const TIPOS = Object.freeze({ experto: 'Experto (TRPO)', gail: 'GAIL', bc: 'BC',
   demostraciones: 'Demostraciones', conjunto: 'Conjunto', subconjunto: 'Subconjunto' });
@@ -63,13 +66,6 @@ export function formatearFecha(iso) {
       minute: '2-digit' });
 }
 
-/** Un número: los enteros con separador de miles, los demás con 3 cifras significativas. */
-export function formatearCifra(valor) {
-  if (typeof valor !== 'number' || !Number.isFinite(valor)) {
-    return '—';
-  }
-  return Number.isInteger(valor) ? valor.toLocaleString('es-ES') : formatearNumero(valor);
-}
 
 /** El valor de un detalle como texto, según su clave. */
 export function valorDetalle(clave, valor) {

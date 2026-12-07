@@ -113,6 +113,7 @@ const iguales = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Comprueba todo el formulario y construye los ajustes que cambian respecto al perfil.
+ * cambiados cuenta también los que no son válidos: son distintos del perfil.
  *
  * @param {import('../api/entrenamiento.js').EsquemaAjustes} esquema
  * @param {Record<string, string | boolean>} valores Valores del formulario por idCampo.
@@ -129,6 +130,7 @@ export function validarAjustes(esquema, valores) {
       const leido = leerCampo(campo, valores[id] ?? aFormulario(campo, campo.valor));
       if ('error' in leido) {
         errores[id] = leido.error;
+        cambiados += 1;
       } else if (!iguales(leido.valor, campo.valor)) {
         cambiados += 1;
         const ruta = seccion.clave.split('.');

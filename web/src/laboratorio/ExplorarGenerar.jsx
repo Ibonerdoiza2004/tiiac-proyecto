@@ -45,9 +45,11 @@ const esperaEmpezar = (estado, empezada) => estado.esperando && estado.paso === 
  *   de «Entrenar experto».
  * @param {(ocupado: boolean) => void} [props.alCambiarOcupado] Avisa de si hay una sesión
  *   abierta, para no cambiar de entorno a mitad.
+ * @param {() => void} [props.alGuardar] Avisa de que se guardó un conjunto en la biblioteca,
+ *   para que las listas de demostraciones lo muestren.
  * @returns {JSX.Element}
  */
-export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCambiarOcupado }) {
+export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCambiarOcupado, alGuardar }) {
   const { nombre, jugarAMano } = buscarEntorno(entorno);
   const juego = useSesionJuego(api);
   const { fase, estado, sesion } = juego;
@@ -69,6 +71,14 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
   const manual = modo === MODOS.MANUAL;
   const entrenar = modo === ENTRENAR;
   const jugando = fase === FASES.JUGANDO;
+
+  const avisarGuardado = useRef(alGuardar);
+  avisarGuardado.current = alGuardar;
+  useEffect(() => {
+    if (juego.guardado) {
+      avisarGuardado.current?.();
+    }
+  }, [juego.guardado]);
 
   useEffect(() => {
     setModo(jugarAMano ? MODOS.MANUAL : MODOS.EXPERTO);
@@ -201,6 +211,11 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
     : undefined;
   const objetivo = sesion?.argumentos?.partidas;
   const sinVista = jugando && sesion?.argumentos?.vista === false;
+  // Sin imagen todavía: sin vista, lo dice; con una sesión en marcha (el proceso tarda unos
+  // segundos en cargar el entorno), que espera la primera, como al entrenar y al comparar;
+  // si no, que hay que iniciar una.
+  const textoVacia = sinVista ? 'Sin vista: el experto juega a toda velocidad.'
+    : FASES_OCUPADAS.has(fase) ? 'Esperando la primera imagen…' : undefined;
   // Solo las terminadas: la partida en curso no se guarda si no termina.
   const paresRecogidos = juego.terminadas.reduce((total, partida) => total + partida.pasos, 0);
 
@@ -277,11 +292,12 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
 
       {fase === FASES.REVISION || fase === FASES.GUARDANDO ? (
         <RevisarPartidas partidas={juego.partidas} guardando={fase === FASES.GUARDANDO}
-          alGuardar={juego.guardar} alDescartar={juego.descartar} />
+          alGuardar={juego.guardar} alDescartar={juego.descartar}
+          modo={sesion?.argumentos?.modo ?? modo} entorno={nombre} />
       ) : (
         <>
           <VistaEntorno imagen={juego.imagen} nombre={nombre} estado={etiqueta} aviso={aviso}
-            vacia={sinVista ? 'Sin vista: el experto juega a toda velocidad.' : undefined} />
+            vacia={textoVacia} />
           <dl className="contadores">
             <div><dt>Partida</dt><dd>{estado.partida}{objetivo ? ` / ${objetivo}` : ''}</dd></div>
             <div><dt>Puntuación</dt><dd>{decimales(estado.retorno)}</dd></div>

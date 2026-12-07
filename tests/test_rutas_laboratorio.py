@@ -1316,10 +1316,14 @@ class ComprobacionFalsa:
         return self.motivo
 
 
-def _cliente_wandb(comprobacion) -> tuple[TestClient, GestorTrabajos]:
-    """App con una comprobación de W&B dada (hay que cerrar el gestor)."""
+def _cliente_wandb(comprobacion, tmp_path: Path) -> tuple[TestClient, GestorTrabajos]:
+    """App con una comprobación de W&B dada (hay que cerrar el gestor).
+
+    Con una biblioteca temporal: los entrenamientos que encola dejan su carpeta en
+    .en_curso, que con configs/ tal cual sería la biblioteca local.
+    """
     gestor = GestorTrabajos(1)
-    return TestClient(crear_app(CONFIG, gestor, comprobacion)), gestor
+    return TestClient(crear_app(configs_con_biblioteca(tmp_path), gestor, comprobacion)), gestor
 
 
 def _esperar_comprobado(cliente: TestClient) -> dict:
@@ -1334,9 +1338,9 @@ def _esperar_comprobado(cliente: TestClient) -> dict:
     pytest.fail("no terminó la comprobación de W&B")
 
 
-def test_al_arrancar_se_comprueba_wandb_y_se_puede_repetir() -> None:
+def test_al_arrancar_se_comprueba_wandb_y_se_puede_repetir(tmp_path: Path) -> None:
     comprobacion = ComprobacionFalsa("no hay sesión")
-    cliente, gestor = _cliente_wandb(comprobacion)
+    cliente, gestor = _cliente_wandb(comprobacion, tmp_path)
     with cliente:
         assert _esperar_comprobado(cliente) == {"disponible": False, "motivo": "no hay sesión"}
         comprobacion.motivo = None  # el usuario hace wandb login
@@ -1350,8 +1354,8 @@ def test_al_arrancar_se_comprueba_wandb_y_se_puede_repetir() -> None:
 ENTRENAR_CON_WANDB = {"entorno": "cartpole", "metodo": "experto", "wandb": True}
 
 
-def test_entrenar_con_wandb_sin_sesion_da_503_con_el_motivo() -> None:
-    cliente, gestor = _cliente_wandb(ComprobacionFalsa("la clave no vale"))
+def test_entrenar_con_wandb_sin_sesion_da_503_con_el_motivo(tmp_path: Path) -> None:
+    cliente, gestor = _cliente_wandb(ComprobacionFalsa("la clave no vale"), tmp_path)
     with cliente:
         _esperar_comprobado(cliente)
         respuesta = cliente.post("/api/entrenamientos", json=ENTRENAR_CON_WANDB)
@@ -1365,8 +1369,8 @@ def test_entrenar_con_wandb_sin_sesion_da_503_con_el_motivo() -> None:
     gestor.cerrar()
 
 
-def test_entrenar_con_wandb_con_sesion_sigue_adelante() -> None:
-    cliente, gestor = _cliente_wandb(ComprobacionFalsa(None))
+def test_entrenar_con_wandb_con_sesion_sigue_adelante(tmp_path: Path) -> None:
+    cliente, gestor = _cliente_wandb(ComprobacionFalsa(None), tmp_path)
     with cliente:
         _esperar_comprobado(cliente)
         grupos = []

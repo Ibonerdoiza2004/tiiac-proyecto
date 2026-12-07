@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { LARGO_NOMBRE } from '../api/biblioteca.js';
-import { contar, eleccionInicial, validarRevision } from './revision.js';
+import { contar, eleccionInicial, nombreSesionPorDefecto, validarRevision } from './revision.js';
 
 const decimales = (valor) => valor.toLocaleString('es-ES', { maximumFractionDigits: 1 });
 
@@ -13,14 +13,20 @@ const decimales = (valor) => valor.toLocaleString('es-ES', { maximumFractionDigi
  * @param {import('../api/laboratorio.js').Partida[]} props.partidas Partidas completas.
  * @param {(nombre: string, indices: number[]) => void} props.alGuardar
  * @param {() => void} props.alDescartar
+ * @param {string} props.modo 'manual' o 'experto': quién jugó, para el nombre por defecto.
+ * @param {string} props.entorno Nombre del entorno para mostrar, para el nombre por defecto.
  * @param {boolean} [props.guardando] Mientras se guarda, los botones no repiten la orden.
  * @returns {JSX.Element}
  */
-export default function RevisarPartidas({ partidas, alGuardar, alDescartar, guardando = false }) {
+export default function RevisarPartidas({ partidas, alGuardar, alDescartar, modo, entorno, guardando = false }) {
+  // Sin nombre escrito se guarda con este, con la hora en que se abrió la revisión.
+  const [nombrePorDefecto] = useState(() => nombreSesionPorDefecto(modo, entorno));
   const [elegidas, setElegidas] = useState(() => eleccionInicial(partidas));
   const [nombre, setNombre] = useState('');
   const [intentado, setIntentado] = useState(false);
-  const revision = useMemo(() => validarRevision(partidas, elegidas, nombre), [partidas, elegidas, nombre]);
+  // Vacío (o solo espacios), el de por defecto; si no, el escrito, que se comprueba.
+  const efectivo = nombre.trim() ? nombre : nombrePorDefecto;
+  const revision = useMemo(() => validarRevision(partidas, elegidas, efectivo), [partidas, elegidas, efectivo]);
   const mostrar = (error) => (intentado ? error : undefined);
 
   const cambiar = (indice, incluir) => setElegidas((anteriores) => {
@@ -37,7 +43,7 @@ export default function RevisarPartidas({ partidas, alGuardar, alDescartar, guar
     evento.preventDefault();
     setIntentado(true);
     if (revision.valida && !guardando) {
-      alGuardar(nombre, revision.seleccion);
+      alGuardar(efectivo, revision.seleccion);
     }
   };
 
@@ -58,7 +64,7 @@ export default function RevisarPartidas({ partidas, alGuardar, alDescartar, guar
         ))}
       </ul>
       <label className="campo">Nombre del conjunto
-        <input type="text" value={nombre} maxLength={LARGO_NOMBRE} placeholder="cartpole_humano_1"
+        <input type="text" value={nombre} maxLength={LARGO_NOMBRE} placeholder={`Por defecto: ${nombrePorDefecto}`}
           onChange={(e) => setNombre(e.target.value)} aria-invalid={Boolean(mostrar(revision.errores.nombre))} />
       </label>
       {mostrar(revision.errores.nombre) ? <p className="error">{revision.errores.nombre}</p> : null}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { acumular, acumularTodo, clasificar, desdeResultado, partidasCompletas, resumir,
+import { acumular, acumularTodo, clasificar, desdeResultado, enJuego, partidasCompletas, resumir,
   resumirModelo } from './estadisticas.js';
 
 describe('acumular', () => {
@@ -108,5 +108,35 @@ describe('resumir, partidasCompletas y clasificar', () => {
     expect(orden.slice(0, 2).sort()).toEqual(['b', 'd']);
     expect(orden.slice(2)).toEqual(['a', 'c', 'e']);
     expect(resumenes.map((r) => r.modelo)).toEqual(['c', 'a', 'b', 'e', 'd']);
+  });
+});
+
+describe('enJuego', () => {
+  const modelos = ['a', 'b', 'c'];
+
+  it('sigue el orden del servidor: cada partida con todos antes de la siguiente', () => {
+    // Recorre todas las partidas de una comparación de 3 modelos y 2 partidas.
+    let acumulado = {};
+    const vistos = [];
+    for (let partida = 0; partida < 2; partida += 1) {
+      for (const modelo of modelos) {
+        vistos.push(enJuego(acumulado, modelos, 2));
+        acumulado = acumular(acumulado, { modelo, partida, retorno: 1 });
+      }
+    }
+    expect(vistos).toEqual([
+      { modelo: 'a', partida: 0 }, { modelo: 'b', partida: 0 }, { modelo: 'c', partida: 0 },
+      { modelo: 'a', partida: 1 }, { modelo: 'b', partida: 1 }, { modelo: 'c', partida: 1 }]);
+    expect(enJuego(acumulado, modelos, 2)).toBeNull();
+  });
+
+  it('sin total no se acaba, y sin modelos no juega nadie', () => {
+    expect(enJuego({ a: { 0: 1 }, b: { 0: 1 }, c: { 0: 1 } }, modelos, undefined))
+      .toEqual({ modelo: 'a', partida: 1 });
+    expect(enJuego({}, [], 3)).toBeNull();
+  });
+
+  it('con huecos (historial incompleto) elige el primero de los que menos llevan', () => {
+    expect(enJuego({ a: { 0: 1, 1: 2 }, c: { 0: 3 } }, modelos, 5)).toEqual({ modelo: 'b', partida: 0 });
   });
 });

@@ -114,3 +114,17 @@ export function formatearNumero(valor) {
   }
   return valor.toLocaleString('es-ES', { maximumSignificantDigits: 3 });
 }
+
+/**
+ * Número en español: los enteros, exactos y con separador de miles (pasos, partidas); los
+ * demás, con tres cifras significativas.
+ *
+ * @param {number} valor
+ * @returns {string}
+ */
+export function formatearCifra(valor) {
+  if (typeof valor !== 'number' || !Number.isFinite(valor)) {
+    return '—';
+  }
+  return Number.isInteger(valor) ? valor.toLocaleString('es-ES') : formatearNumero(valor);
+}

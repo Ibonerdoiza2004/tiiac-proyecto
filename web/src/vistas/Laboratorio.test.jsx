@@ -18,9 +18,9 @@ const pulsar = (nombre) => act(async () => {
   fireEvent.click(screen.getByText(nombre, { selector: 'button' }));
 });
 
-async function jugarUnaPartida(origen) {
+async function jugarUnaPartida(origen, apiEntrenamiento = ENTRENAMIENTO) {
   const doble = apiConSocket();
-  const vista = render(<Laboratorio entorno={origen} api={doble.api} apiEntrenamiento={ENTRENAMIENTO} />);
+  const vista = render(<Laboratorio entorno={origen} api={doble.api} apiEntrenamiento={apiEntrenamiento} />);
   await act(async () => {});
   await pulsar('Ver agente');
   await pulsar('Ver al experto');
@@ -45,6 +45,63 @@ function esperarPanelLimpio() {
     expect(valor(nombre)).toHaveTextContent(/^0$/);
   }
 }
+
+describe('vista al empezar', () => {
+  it('mientras llega la primera imagen dice que la espera', async () => {
+    // Regresión: con la sesión ya en marcha decía «Inicia una sesión para ver el entorno».
+    const doble = apiConSocket();
+    render(<Laboratorio entorno="cartpole" api={doble.api} apiEntrenamiento={ENTRENAMIENTO} />);
+    await act(async () => {});
+    expect(screen.getByText('Inicia una sesión para ver el entorno.')).toBeInTheDocument();
+    await pulsar('Ver agente');
+    await pulsar('Ver al experto');
+    expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
+    const socket = doble.sockets[0];
+    const trabajo = trabajoDePrueba('s1', 'sesion', { entorno: 'cartpole', modo: 'experto', partidas: 15 });
+    act(() => {
+      socket.abrir();
+      socket.recibir(mensajes.estado(trabajo, 'en_marcha'));
+      socket.recibir(mensajes.historial());
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
+    expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
+    expect(screen.queryByText('Inicia una sesión para ver el entorno.')).not.toBeInTheDocument();
+    act(() => socket.recibir(new Blob(['imagen'])));
+    expect(screen.queryByText('Esperando la primera imagen…')).not.toBeInTheDocument();
+    expect(screen.getByAltText(/última imagen/)).toBeInTheDocument();
+  });
+});
+
+describe('guardar partidas', () => {
+  it('vuelve a pedir la lista de demostraciones del panel de entrenar', async () => {
+    // Regresión: lo guardado no salía para entrenar hasta pulsar «Actualizar lista».
+    const entrenamiento = { ...ENTRENAMIENTO, demostraciones: vi.fn(ENTRENAMIENTO.demostraciones) };
+    const { socket, trabajo } = await jugarUnaPartida('cartpole', entrenamiento);
+    act(() => {
+      socket.recibir(mensajes.estado(trabajo, 'terminado', { resultado: { partidas: [PARTIDA] } }));
+      socket.caer(1000);
+    });
+    const antes = entrenamiento.demostraciones.mock.calls.length;
+    expect(antes).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Nombre del conjunto'), { target: { value: 'mio' } });
+    await pulsar('Guardar en la biblioteca');
+    expect(screen.getByText(/Guardado «mio»/)).toBeInTheDocument();
+    expect(entrenamiento.demostraciones.mock.calls.length).toBe(antes + 1);
+    expect(entrenamiento.demostraciones).toHaveBeenLastCalledWith('cartpole');
+  });
+
+  it('descartar no vuelve a pedir la lista', async () => {
+    const entrenamiento = { ...ENTRENAMIENTO, demostraciones: vi.fn(ENTRENAMIENTO.demostraciones) };
+    const { socket, trabajo } = await jugarUnaPartida('cartpole', entrenamiento);
+    act(() => {
+      socket.recibir(mensajes.estado(trabajo, 'terminado', { resultado: { partidas: [PARTIDA] } }));
+      socket.caer(1000);
+    });
+    const antes = entrenamiento.demostraciones.mock.calls.length;
+    await pulsar('Descartar sesión');
+    expect(entrenamiento.demostraciones.mock.calls.length).toBe(antes);
+  });
+});
 
 describe('cambio de entorno', () => {
   it.each(CAMBIOS)('tras guardar, de %s a %s no queda nada del anterior', async (origen, destino) => {
