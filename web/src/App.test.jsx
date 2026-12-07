@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -127,7 +127,7 @@ describe('App', () => {
       expect(selector()).toBeEnabled();
       await usuario.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
       await waitFor(() => expect(selector()).toBeDisabled());
-      expect(selector()).toHaveAttribute('title', 'Termina las ejecuciones en marcha para cambiarlo');
+      expect(selector()).toHaveAttribute('title', 'Termina la sesión de juego para cambiarlo');
 
       await usuario.click(pestana('Comparar'));
       await usuario.click(pestana('Laboratorio'));
@@ -139,26 +139,78 @@ describe('App', () => {
       expect(document.querySelector('.aviso')).toHaveTextContent('sin ninguna partida completa');
     });
 
-  it('el entorno sigue bloqueado mientras quede algo en marcha en cualquier pestaña', async () => {
+  it('una comparación en marcha no bloquea el entorno: al cambiarlo sigue en el servidor y se vuelve a ver',
+    async () => {
+      const usuario = userEvent.setup();
+      const trabajo = { id: 'c1', tipo: 'comparacion', estado: 'en_marcha', argumentos: { entorno: 'cartpole',
+        modelos: [modelosIniciales('cartpole')[0].id], aleatorio: true, partidas: 50, semilla: 9000, vista: false } };
+      const conexiones = [];
+      const apiComparar = { modelos: async (entorno) => modelosIniciales(entorno),
+        comparaciones: vi.fn(async (entorno) => (entorno === 'cartpole' ? [trabajo] : [])),
+        configuracion: async () => ({ partidas_maximas: 1000 }),
+        crear: vi.fn(async () => trabajo),
+        seguir: vi.fn((id, callbacks) => {
+          const conexion = { cerrar: vi.fn(), cancelar: vi.fn(), pausar: vi.fn(), reanudar: vi.fn(), ordenar: vi.fn() };
+          conexiones.push(conexion);
+          callbacks.alEstado(trabajo);
+          return conexion;
+        }) };
+      render(<App vistaInicial="comparar" apiComparar={apiComparar} />);
+      await usuario.click(await screen.findByRole('checkbox', { name: /Experto congelado/ }));
+      await usuario.click(screen.getByRole('button', { name: 'Iniciar comparación' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('Comparando');
+      expect(selector()).toBeEnabled();
+      expect(selector()).not.toHaveAttribute('title');
+
+      await usuario.selectOptions(selector(), 'acrobot');
+      expect(conexiones[0].cerrar).toHaveBeenCalledOnce();
+      expect(conexiones[0].cancelar).not.toHaveBeenCalled();
+      expect(screen.queryByRole('status')).toBeNull();
+
+      await usuario.selectOptions(selector(), 'cartpole');
+      await usuario.click(await screen.findByRole('button', { name: 'Ver' }));
+      expect(apiComparar.seguir).toHaveBeenLastCalledWith('c1', expect.any(Object));
+      expect(screen.getByRole('status')).toHaveTextContent('Comparando');
+      expect(apiComparar.crear).toHaveBeenCalledOnce();
+    });
+
+  it('una comparación que se crea mientras se cambia de entorno no aparece en el nuevo', async () => {
     const usuario = userEvent.setup();
-    // Una comparación que se queda preparando: bloquea hasta que responda.
+    let responder;
+    const trabajo = { id: 'c1', tipo: 'comparacion', estado: 'en_marcha', argumentos: { entorno: 'cartpole',
+      modelos: [], aleatorio: true, partidas: 50, semilla: 9000, vista: false } };
+    const apiComparar = { modelos: async (entorno) => modelosIniciales(entorno), comparaciones: async () => [],
+      configuracion: async () => ({ partidas_maximas: 1000 }),
+      crear: vi.fn(() => new Promise((resolver) => { responder = resolver; })), seguir: vi.fn() };
+    render(<App vistaInicial="comparar" apiComparar={apiComparar} />);
+    await usuario.click(await screen.findByRole('checkbox', { name: /Experto congelado/ }));
+    await usuario.click(screen.getByRole('button', { name: 'Iniciar comparación' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Preparando…');
+    await usuario.selectOptions(selector(), 'acrobot');
+    await act(async () => responder(trabajo));
+    expect(apiComparar.seguir).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('solo bloquea la sesión de juego, no lo que siga en marcha en otra pestaña', async () => {
+    const usuario = userEvent.setup();
+    // Una comparación que se queda preparando no bloquea.
     const apiComparar = { modelos: async (entorno) => modelosIniciales(entorno), comparaciones: async () => [],
       configuracion: async () => ({ partidas_maximas: 1000 }),
       crear: vi.fn(() => new Promise(() => {})), seguir: vi.fn() };
     render(<App apiLaboratorio={crearApiLaboratorioSimulada({ dibujar: dibujoFalso })} apiComparar={apiComparar} />);
-    await usuario.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
-    await waitFor(() => expect(selector()).toBeDisabled());
-
     await usuario.click(pestana('Comparar'));
     await usuario.click(await screen.findByRole('checkbox', { name: /Experto congelado/ }));
     await usuario.click(screen.getByRole('button', { name: 'Iniciar comparación' }));
     expect(apiComparar.crear).toHaveBeenCalledOnce();
+    expect(selector()).toBeEnabled();
 
     await usuario.click(pestana('Laboratorio'));
+    await usuario.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+    await waitFor(() => expect(selector()).toBeDisabled());
     await usuario.click(screen.getByRole('button', { name: 'Finalizar' }));
     await waitFor(() => expect(document.querySelector('.aviso')).toHaveTextContent('sin ninguna partida completa'));
-    // La sesión ya no bloquea, pero la comparación sí.
-    expect(selector()).toBeDisabled();
+    expect(selector()).toBeEnabled();
   });
 
   it('la pestaña Comparar usa la API que recibe', async () => {

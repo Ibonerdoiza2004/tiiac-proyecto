@@ -72,6 +72,31 @@ describe('vista al empezar', () => {
   });
 });
 
+describe('bloqueo del entorno', () => {
+  it('avisa mientras la sesión de juego está abierta, también en la revisión', async () => {
+    const doble = apiConSocket();
+    const ocupado = vi.fn();
+    render(<Laboratorio entorno="cartpole" api={doble.api} apiEntrenamiento={ENTRENAMIENTO}
+      alCambiarOcupado={ocupado} />);
+    await act(async () => {});
+    expect(ocupado).toHaveBeenLastCalledWith(false);
+    await pulsar('Ver agente');
+    await pulsar('Ver al experto');
+    expect(ocupado).toHaveBeenLastCalledWith(true);
+    const socket = doble.sockets[0];
+    const trabajo = trabajoDePrueba('s1', 'sesion', { entorno: 'cartpole', modo: 'experto', partidas: 15 });
+    act(() => {
+      socket.abrir();
+      socket.recibir(mensajes.estado(trabajo, 'en_marcha'));
+      socket.recibir(mensajes.historial());
+      socket.recibir(mensajes.partidaTerminada(PARTIDA));
+      socket.recibir(mensajes.estado(trabajo, 'terminado', { resultado: { partidas: [PARTIDA] } }));
+    });
+    expect(screen.getByLabelText('Nombre del conjunto')).toBeInTheDocument();
+    expect(ocupado).toHaveBeenLastCalledWith(true);
+  });
+});
+
 describe('guardar partidas', () => {
   it('vuelve a pedir la lista de demostraciones del panel de entrenar', async () => {
     // Regresión: lo guardado no salía para entrenar hasta pulsar «Actualizar lista».
@@ -177,7 +202,7 @@ describe('entrenar en los dos paneles', () => {
   };
   const panel = (titulo) => screen.getByRole('heading', { name: titulo }).closest('article');
 
-  it('el entorno sigue bloqueado mientras cualquiera de los dos entrena', async () => {
+  it('entrenar en cualquiera de los dos paneles no bloquea el entorno', async () => {
     const almacen = crearAlmacen();
     const entrenamiento = crearApiEntrenamientoSimulada({ almacen, dibujar: async () => new Blob(['x']) });
     const ocupado = vi.fn();
@@ -190,7 +215,8 @@ describe('entrenar en los dos paneles', () => {
     await clic(within(explorar).getByRole('button', { name: 'Entrenar experto' }));
     expect(within(explorar).getByRole('form', { name: 'Entrenar Experto (TRPO)' })).toBeInTheDocument();
     await clic(within(explorar).getByRole('button', { name: 'Entrenar Experto (TRPO)' }));
-    expect(ocupado).toHaveBeenLastCalledWith(true);
+    // Dentro del panel no se cambia de modo mientras entrena, pero el entorno sí se puede cambiar.
+    expect(within(explorar).getByRole('button', { name: 'Finalizar' })).toBeEnabled();
     for (const pestana of ['Jugar tú', 'Entrenar experto', 'Ver agente']) {
       expect(within(explorar).getByRole('button', { name: pestana })).toBeDisabled();
     }
@@ -203,11 +229,10 @@ describe('entrenar en los dos paneles', () => {
     await avanzar(INTERVALO_SIMULADO_MS * 3);
     expect(within(imitar).getByText(/Modelo guardado en la biblioteca: «GAIL · CartPole/)).toBeInTheDocument();
     expect(within(explorar).getByRole('button', { name: 'Finalizar' })).toBeEnabled();
-    expect(ocupado).toHaveBeenLastCalledWith(true);
 
     await clic(within(explorar).getByRole('button', { name: 'Finalizar' }));
     expect(within(explorar).getByText(/Modelo guardado en la biblioteca: «Experto · CartPole/)).toBeInTheDocument();
-    expect(ocupado).toHaveBeenLastCalledWith(false);
+    expect(ocupado).not.toHaveBeenCalledWith(true);
     expect(almacen.modelos.map((m) => m.metodo).sort()).toEqual(['experto', 'gail']);
   });
 });

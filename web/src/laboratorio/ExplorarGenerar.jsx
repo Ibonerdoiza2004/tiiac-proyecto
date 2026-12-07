@@ -108,9 +108,12 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
   // Después de pedir la configuración, que es lo primero que necesita el panel.
   const expertos = useCarga(modo === MODOS.EXPERTO ? () => api.expertos(entorno) : null, `${entorno}:${modo}`);
 
+  // Fuera solo avisa la sesión: cerrar su conexión la descarta. El experto que entrena sigue
+  // en el servidor aunque se cambie de entorno.
+  const sesionAbierta = FASES_OCUPADAS.has(fase);
   useEffect(() => {
-    alCambiarOcupado?.(ocupado);
-  }, [alCambiarOcupado, ocupado]);
+    alCambiarOcupado?.(sesionAbierta);
+  }, [alCambiarOcupado, sesionAbierta]);
 
   const { enviarAccion, empezar: ordenEmpezar } = juego;
   // El estado cambia en cada paso: los manejadores del teclado lo leen de aquí.

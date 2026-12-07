@@ -33,8 +33,9 @@ test('entrenar BC con lo grabado jugando, pausar, reanudar y finalizar', async (
   await expect(imitar.getByText('1 valor cambiado respecto al perfil')).toBeVisible();
   await imitar.getByRole('button', { name: 'Entrenar BC' }).click();
 
+  // Entrenar no bloquea el entorno: el entrenamiento sigue en el servidor.
   const selector = page.getByRole('combobox', { name: 'Entorno' });
-  await expect(selector).toBeDisabled();
+  await expect(selector).toBeEnabled();
   await expect(imitar.getByRole('img', { name: /Pérdida en train/ })).toBeVisible();
   await imitar.getByRole('button', { name: 'Pausar' }).click();
   await expect(imitar.getByRole('status')).toHaveText('Pausado');
@@ -86,4 +87,25 @@ test('BC con el conjunto congelado y 3 partidas de train, cancelando con confirm
   await imitar.getByRole('button', { name: 'Sí, cancelar' }).click();
   await expect(imitar.getByRole('status')).toHaveText('Cancelado');
   await expect(imitar.getByText('Entrenamiento cancelado: no se ha guardado nada.')).toBeVisible();
+});
+
+test('cambiar de entorno con un entrenamiento en marcha y volver a verlo', async ({ page }) => {
+  const imitar = panel(page, 'Entrenar e imitar');
+  const selector = page.getByRole('combobox', { name: 'Entorno' });
+  await imitar.getByRole('checkbox', { name: /experto congelado/ }).check();
+  await imitar.getByRole('button', { name: 'Entrenar GAIL' }).click();
+  await expect(imitar.getByRole('status')).toHaveText('Entrenando');
+  await imitar.getByRole('button', { name: 'Pausar' }).click();
+  await expect(imitar.getByRole('status')).toHaveText('Pausado');
+
+  await selector.selectOption('mountaincar');
+  await expect(imitar.getByText('Entrenamientos en marcha')).toHaveCount(0);
+  await selector.selectOption('cartpole');
+  const enMarcha = imitar.locator('.cortados').filter({ hasText: 'Entrenamientos en marcha' });
+  await expect(enMarcha.getByText(/GAIL · en pausa/)).toBeVisible();
+  await enMarcha.getByRole('button', { name: 'Ver' }).click();
+  await expect(imitar.getByRole('status')).toHaveText('Pausado');
+  await imitar.getByRole('button', { name: 'Reanudar' }).click();
+  await imitar.getByRole('button', { name: 'Finalizar' }).click();
+  await expect(imitar.getByText(/Modelo guardado en la biblioteca: «GAIL · CartPole/)).toBeVisible();
 });

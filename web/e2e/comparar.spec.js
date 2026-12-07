@@ -18,10 +18,9 @@ test('comparar el experto, un BC y el aleatorio de principio a fin', async ({ pa
   await comparar.getByRole('spinbutton', { name: 'Partidas por modelo' }).fill('5');
   await comparar.getByRole('button', { name: 'Iniciar comparación' }).click();
 
-  const selector = page.getByRole('combobox', { name: 'Entorno' });
-  await expect(selector).toBeDisabled();
+  // Comparar no bloquea el entorno: la comparación sigue en el servidor.
+  await expect(page.getByRole('combobox', { name: 'Entorno' })).toBeEnabled();
   await expect(comparar.getByRole('status')).toHaveText('Terminada', { timeout: 10_000 });
-  await expect(selector).toBeEnabled();
   await expect(comparar.getByText(/^5 de 5 partidas/)).toBeVisible();
 
   const tabla = comparar.getByRole('table', { name: 'Resultados por modelo, de mejor a peor media' });
