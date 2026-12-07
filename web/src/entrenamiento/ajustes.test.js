@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { aFormulario, camposPorRuta, duracionDeAjustes, duracionEditada, hojasDeAjustes, idCampo, leerCampo, validarAjustes, valoresIniciales } from './ajustes.js';
+import {
+  aFormulario, camposPorRuta, capasDe, controlDe, desdeDeslizador, deslizador, duracionDeAjustes, duracionEditada,
+  escalar, hojasDeAjustes, idCampo, leerCampo, unirCapas, validarAjustes, valoresIniciales,
+} from './ajustes.js';
 
 const ENTERO = { clave: 'n', tipo: 'entero', min: 1, valor: 20 };
 const ENTERO_LIBRE = { clave: 'r', tipo: 'entero', valor: -90 };
@@ -49,6 +52,9 @@ describe('leerCampo', () => {
     [OPCION, 'sigmoid', 'relu, tanh'], [OPCION, '', 'relu, tanh'],
     [LISTA, '', 'separados por comas'], [LISTA, '64, x', 'separados por comas'], [LISTA, '1.5', 'separados'],
     [LISTA, '64, 0', 'mínimo 1'],
+    // Una capa vacía (una ficha sin número) no se salta.
+    [LISTA, '100, ', 'separados por comas'], [LISTA, '100,,100', 'separados por comas'],
+    [LISTA, ', 100', 'separados por comas'], [LISTA, '100; ;100', 'separados por comas'],
     [{ clave: 'x', tipo: 'fecha', valor: 1 }, '1', 'desconocido'],
   ])('%j rechaza %j', (campo, entrada, mensaje) => {
     const leido = leerCampo(campo, entrada);
@@ -60,11 +66,12 @@ describe('leerCampo', () => {
 describe('formulario', () => {
   it('parte de los valores del perfil, como texto salvo las casillas', () => {
     expect(valoresIniciales(ESQUEMA)).toEqual({
-      'gail.n': '20', 'gail.b': true, 'gail.discriminador.lr': '0.01',
+      'gail.n': '20', 'gail.b': true, 'gail.discriminador.lr': '0,01',
       'gail.discriminador.activacion': 'tanh', 'gail.discriminador.capas': '100, 100',
       'experto.trpo.r': '-90',
     });
-    expect(aFormulario(REAL, 1e-6)).toBe('0.000001');
+    expect(aFormulario(REAL, 1e-6)).toBe('0,000001');
+    expect(aFormulario(REAL, 1e-7)).toBe('1e-7');
     expect(idCampo({ clave: 'a.b' }, { clave: 'c' })).toBe('a.b.c');
   });
 
@@ -91,6 +98,14 @@ describe('formulario', () => {
     expect(resultado.valido).toBe(false);
     expect(Object.keys(resultado.errores).sort()).toEqual(['gail.discriminador.lr', 'gail.n']);
     expect(resultado.ajustes).toEqual({});
+    // Regresión: decía «Sin cambios respecto al perfil» con dos valores cambiados (no válidos).
+    expect(resultado.cambiados).toBe(2);
+  });
+
+  it('cuenta juntos los cambios válidos y los que no valen', () => {
+    const valores = { ...valoresIniciales(ESQUEMA), 'gail.n': '0', 'experto.trpo.r': '-80' };
+    expect(validarAjustes(ESQUEMA, valores)).toMatchObject({ valido: false, cambiados: 2,
+      ajustes: { experto: { trpo: { r: -80 } } } });
   });
 
   it('un campo que falta en el formulario vale lo del perfil', () => {
@@ -172,5 +187,68 @@ describe('duracionDeAjustes', () => {
     [{ duracion: { unidad: 'epocas', total: 7 }, secciones: [] }, { bc: { epocas_maximas: 3 } }, 7],
   ])('%#: con %j da %j', (esquema, ajustes, total) => {
     expect(duracionDeAjustes(esquema, ajustes)).toBe(total);
+  });
+});
+
+describe('controles', () => {
+  it.each([
+    [BOOLEANO, 'interruptor'], [OPCION, 'opciones'], [LISTA, 'capas'], [LISTA_MAX, 'capas'],
+    [REAL_MAX, 'deslizador'], [ENTERO, 'escala'], [ENTERO_MAX, 'escala'], [REAL_MIN, 'escala'],
+    [{ ...REAL, min: 0.5 }, 'escala'],
+    // Sin mínimo o con un mínimo negativo (pueden ser negativos), una caja de texto.
+    [REAL, 'texto'], [ENTERO_LIBRE, 'texto'], [REAL_NULOS, 'texto'], [{ ...REAL, min: -1 }, 'texto'],
+    // Un entero con mínimo y máximo no tiene deslizador: ×½ y ×2 dentro de sus límites.
+    [{ ...ENTERO_MAX, min: 0 }, 'escala'],
+    [{ ...REAL, max: 1 }, 'texto'],
+    // Un tipo que no conoce, aunque tenga mínimo, se escribe (y leerCampo dice el error).
+    [{ clave: 'x', tipo: 'fecha', min: 0, valor: 1 }, 'texto'],
+  ])('%j se edita con %s', (campo, control) => {
+    expect(controlDe(campo)).toBe(control);
+  });
+
+  it.each([
+    [ENTERO, '20', 0.5, '10'], [ENTERO, '20', 2, '40'], [ENTERO, '3', 0.5, '2'], [ENTERO, '5', 0.5, '3'],
+    [ENTERO, ' 7 ', 2, '14'],
+    // No baja del mínimo ni pasa del máximo, y si no cambia, nada.
+    [ENTERO, '1', 0.5, null], [ENTERO, '2', 0.5, '1'], [ENTERO_MAX, '6', 2, '10'], [ENTERO_MAX, '10', 2, null],
+    [REAL_MIN, '0', 2, null], [REAL_MIN, '0', 0.5, null], [REAL_MAX, '0,8', 2, '1'],
+    // Los reales, con coma decimal y sin restos de la coma flotante.
+    [REAL_MIN, '0,001', 2, '0,002'], [REAL_MIN, '0,001', 0.5, '0,0005'], [REAL_MIN, '1e-3', 0.5, '0,0005'],
+    [REAL_MIN, '3', 0.5, '1,5'], [{ ...REAL_MIN, min: 0.5 }, '0,6', 0.5, '0,5'],
+    // Lo que no vale, nada.
+    [ENTERO, 'x', 2, null], [ENTERO, '0', 2, null], [REAL_MIN, '', 2, null],
+    [ENTERO, String(Number.MAX_SAFE_INTEGER), 2, null], [REAL_MIN, '1e308', 2, null],
+  ])('%j: «%s» × %d da %j', (campo, entrada, factor, esperado) => {
+    expect(escalar(campo, entrada, factor)).toBe(esperado);
+  });
+
+  it('el deslizador va de milésima en milésima y parte de lo escrito o, si no vale, del perfil', () => {
+    expect(deslizador(REAL_MAX, '0,9')).toEqual({ paso: 0.001, valor: 0.9 });
+    expect(deslizador(REAL_MAX, 'x')).toEqual({ paso: 0.001, valor: 0.995 });
+    expect(deslizador(REAL_MAX, '2')).toEqual({ paso: 0.001, valor: 0.995 });
+    expect(deslizador({ ...REAL_MAX, min: 0, max: 10 }, '3')).toEqual({ paso: 0.01, valor: 3 });
+  });
+
+  it.each([
+    [REAL_MAX, 0.30000000000000004, '0,3'], [REAL_MAX, 0.995, '0,995'], [REAL_MAX, 1, '1'], [REAL_MAX, 0, '0'],
+    [REAL_MAX, 0.12345, '0,123'], [{ ...REAL_MAX, max: 10 }, 3.14159, '3,14'],
+    [{ ...REAL_MAX, max: 1000 }, 512.4, '512'],
+  ])('%j: la posición %d del deslizador es «%s»', (campo, numero, texto) => {
+    expect(desdeDeslizador(campo, numero)).toBe(texto);
+  });
+
+  it('las capas son los trozos entre comas, también los vacíos', () => {
+    expect(capasDe('100, 100')).toEqual(['100', '100']);
+    expect(capasDe('64;128')).toEqual(['64', '128']);
+    expect(capasDe('100, ')).toEqual(['100', '']);
+    expect(capasDe('')).toEqual(['']);
+    expect(capasDe(undefined)).toEqual(['']);
+    expect(unirCapas(['64', '', '32'])).toBe('64, , 32');
+    // Un separador dentro de una capa no la parte en dos.
+    expect(unirCapas(['6 4', '1,2', 'x;'])).toBe('64, 12, x');
+    for (const texto of ['100, 100', '64', '100, , 3']) {
+      expect(unirCapas(capasDe(texto))).toBe(texto);
+    }
+    expect(leerCampo(LISTA, unirCapas(['64', 'x']))).toHaveProperty('error');
   });
 });

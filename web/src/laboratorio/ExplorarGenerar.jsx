@@ -45,9 +45,11 @@ const esperaEmpezar = (estado, empezada) => estado.esperando && estado.paso === 
  *   de «Entrenar experto».
  * @param {(ocupado: boolean) => void} [props.alCambiarOcupado] Avisa de si hay una sesión
  *   abierta, para no cambiar de entorno a mitad.
+ * @param {() => void} [props.alGuardar] Avisa de que se guardó un conjunto en la biblioteca,
+ *   para que las listas de demostraciones lo muestren.
  * @returns {JSX.Element}
  */
-export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCambiarOcupado }) {
+export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCambiarOcupado, alGuardar }) {
   const { nombre, jugarAMano } = buscarEntorno(entorno);
   const juego = useSesionJuego(api);
   const { fase, estado, sesion } = juego;
@@ -69,6 +71,14 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
   const manual = modo === MODOS.MANUAL;
   const entrenar = modo === ENTRENAR;
   const jugando = fase === FASES.JUGANDO;
+
+  const avisarGuardado = useRef(alGuardar);
+  avisarGuardado.current = alGuardar;
+  useEffect(() => {
+    if (juego.guardado) {
+      avisarGuardado.current?.();
+    }
+  }, [juego.guardado]);
 
   useEffect(() => {
     setModo(jugarAMano ? MODOS.MANUAL : MODOS.EXPERTO);
@@ -98,9 +108,12 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
   // Después de pedir la configuración, que es lo primero que necesita el panel.
   const expertos = useCarga(modo === MODOS.EXPERTO ? () => api.expertos(entorno) : null, `${entorno}:${modo}`);
 
+  // Fuera solo avisa la sesión: cerrar su conexión la descarta. El experto que entrena sigue
+  // en el servidor aunque se cambie de entorno.
+  const sesionAbierta = FASES_OCUPADAS.has(fase);
   useEffect(() => {
-    alCambiarOcupado?.(ocupado);
-  }, [alCambiarOcupado, ocupado]);
+    alCambiarOcupado?.(sesionAbierta);
+  }, [alCambiarOcupado, sesionAbierta]);
 
   const { enviarAccion, empezar: ordenEmpezar } = juego;
   // El estado cambia en cada paso: los manejadores del teclado lo leen de aquí.
@@ -201,6 +214,11 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
     : undefined;
   const objetivo = sesion?.argumentos?.partidas;
   const sinVista = jugando && sesion?.argumentos?.vista === false;
+  // Sin imagen todavía: sin vista, lo dice; con una sesión en marcha (el proceso tarda unos
+  // segundos en cargar el entorno), que espera la primera, como al entrenar y al comparar;
+  // si no, que hay que iniciar una.
+  const textoVacia = sinVista ? 'Sin vista: el experto juega a toda velocidad.'
+    : FASES_OCUPADAS.has(fase) ? 'Esperando la primera imagen…' : undefined;
   // Solo las terminadas: la partida en curso no se guarda si no termina.
   const paresRecogidos = juego.terminadas.reduce((total, partida) => total + partida.pasos, 0);
 
@@ -221,10 +239,10 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
       ) : (
       <>
       {jugarAMano ? null : (
-        <p className="nota">En {nombre} solo se puede ver al experto y grabar partidas con él.</p>
+        <p className="nota">{nombre} no se puede jugar a mano.</p>
       )}
       {manual ? (
-        <p className="nota">Juega hasta que quieras parar. La partida en curso no se guarda si no ha terminado.</p>
+        <p className="nota">Al finalizar, la partida en curso no se guarda.</p>
       ) : (
         <>
           <label className="campo campo-corto">Experto
@@ -260,7 +278,6 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
             <input type="checkbox" checked={vista} disabled={ocupado} onChange={(e) => setVista(e.target.checked)} />
             Ver las partidas (sin vista, juega a toda velocidad y solo se ven los contadores)
           </label>
-          <p className="nota">El experto juega con su política estocástica, una semilla por partida.</p>
         </>
       )}
       <label className="campo campo-corto">Semilla
@@ -273,15 +290,16 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
           }} />
       </label>
       {errorSemilla ? <p className="error" id="error-semilla">{errorSemilla}</p> : null}
-      <p className="nota">Con la misma semilla, las partidas empiezan en los mismos estados; con la del perfil, en los de las demostraciones de la E1.</p>
+      <p className="nota">La misma semilla da los mismos estados iniciales; la del perfil, los de las demostraciones del experimento.</p>
 
       {fase === FASES.REVISION || fase === FASES.GUARDANDO ? (
         <RevisarPartidas partidas={juego.partidas} guardando={fase === FASES.GUARDANDO}
-          alGuardar={juego.guardar} alDescartar={juego.descartar} />
+          alGuardar={juego.guardar} alDescartar={juego.descartar}
+          modo={sesion?.argumentos?.modo ?? modo} entorno={nombre} />
       ) : (
         <>
           <VistaEntorno imagen={juego.imagen} nombre={nombre} estado={etiqueta} aviso={aviso}
-            vacia={sinVista ? 'Sin vista: el experto juega a toda velocidad.' : undefined} />
+            vacia={textoVacia} />
           <dl className="contadores">
             <div><dt>Partida</dt><dd>{estado.partida}{objetivo ? ` / ${objetivo}` : ''}</dd></div>
             <div><dt>Puntuación</dt><dd>{decimales(estado.retorno)}</dd></div>
@@ -323,6 +341,7 @@ export default function ExplorarGenerar({ entorno, api, apiEntrenamiento, alCamb
       </>
       )}
       {juego.error && !entrenar ? <p className="error" role="alert">{juego.error}</p> : null}
+      {juego.aviso && !entrenar ? <p className="nota aviso" aria-live="polite">{juego.aviso}</p> : null}
     </article>
   );
 }

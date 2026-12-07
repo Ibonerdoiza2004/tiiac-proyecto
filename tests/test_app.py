@@ -23,12 +23,16 @@ GYM = {"cartpole": "CartPole-v1", "mountaincar": "MountainCar-v0", "acrobot": "A
 
 
 def _configs(tmp_path: Path, **aplicativo: object) -> Path:
-    """Copia configs/ en tmp_path con la sección aplicativo cambiada; devuelve el base."""
+    """Copia configs/ en tmp_path con la sección aplicativo cambiada; devuelve el base.
+
+    La biblioteca va a tmp_path/biblioteca salvo que se pida otra: con la de configs/,
+    relativa, crear la app leería y limpiaría la biblioteca local.
+    """
     destino = tmp_path / "configs"
     shutil.copytree(CONFIGS, destino)
     base = destino / "default.yaml"
     cfg = yaml.safe_load(base.read_text(encoding="utf-8"))
-    cfg["aplicativo"].update(aplicativo)
+    cfg["aplicativo"].update({"biblioteca": str(tmp_path / "biblioteca"), **aplicativo})
     base.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
     return base
 

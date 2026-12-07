@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { OPCIONES, generarDemostraciones, generarEvaluacion, generarLaboratorio, generarPerfiles,
   textoPerfiles } from '../../scripts/perfiles.mjs';
+import { VELOCIDAD_INICIAL, VELOCIDADES } from '../api/comparar.js';
 import { ENTORNOS } from '../entornos.js';
 import DEMOSTRACIONES from './demostraciones.json';
 import EVALUACION from './evaluacion.json';
@@ -107,6 +108,14 @@ describe('perfiles.json', () => {
     expect(OPCIONES['gail.discriminador.optimizador']).toEqual(['adam']);
     expect(campo('cartpole', 'bc', 'bc', 'optimizador').opciones).toEqual(['adam', 'rmsprop', 'sgd']);
     expect(campo('cartpole', 'gail', 'gail.discriminador', 'optimizador').opciones).toEqual(['adam']);
+  });
+});
+
+describe('velocidades de Comparar', () => {
+  it('son las de src/utils/reglas_config.py', () => {
+    const python = leer('src/utils/reglas_config.py');
+    expect(python).toContain(`VELOCIDADES = (${VELOCIDADES.map((v) => v.toFixed(1)).join(', ')})`);
+    expect(python).toContain(`VELOCIDAD_INICIAL = ${VELOCIDAD_INICIAL.toFixed(1)}`);
   });
 });
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,6 +30,7 @@ from src.app.rutas_laboratorio import TAREAS_ENTRENAMIENTO, fps_entorno
 from src.app.trabajos import GestorTrabajos, OperacionNoValida
 from src.data.biblioteca import ARCHIVOS, CARPETA_EN_CURSO, agregar, crear_ficha, nuevo_id
 from src.utils.configuracion import TipoEntorno, resolver_configuracion
+from src.utils.reglas_config import VELOCIDAD_INICIAL, VELOCIDADES
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 CONFIG = CONFIGS / "default.yaml"
@@ -101,6 +103,9 @@ def cliente(cliente_y_gestor) -> TestClient:
     ("entrenamiento", {"tipo": "finalizar"}),
     ("comparacion", {"tipo": "vista", "activa": True}),
     ("comparacion", {"tipo": "finalizar"}),
+    ("comparacion", {"tipo": "velocidad", "factor": 0.5}),
+    ("comparacion", {"tipo": "velocidad", "factor": 1.0}),
+    ("comparacion", {"tipo": "velocidad", "factor": 2.0}),
 ])
 def test_ordenes_validas(tipo_trabajo, orden) -> None:
     assert validar_orden(tipo_trabajo, orden) == orden
@@ -125,10 +130,52 @@ def test_ordenes_validas(tipo_trabajo, orden) -> None:
     ("entrenamiento", {"tipo": "empezar"}, "no válida para un trabajo de tipo entrenamiento"),
     ("comparacion", {"tipo": "empezar"}, "no válida para un trabajo de tipo comparacion"),
     ("sesion", [1], "no válida"),
+    ("entrenamiento", {"tipo": "velocidad", "factor": 1},
+     "no válida para un trabajo de tipo entrenamiento"),
+    ("sesion", {"tipo": "velocidad", "factor": 1}, "no válida para un trabajo de tipo sesion"),
+    ("comparacion", {"tipo": "velocidad"}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": 1.5}, "tiene que ser uno de 0.5, 1, 2"),
+    ("comparacion", {"tipo": "velocidad", "factor": 0}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": -1}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": 4}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": float("nan")}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": float("inf")}, "tiene que ser uno de"),
+    ("comparacion", {"tipo": "velocidad", "factor": True}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": "1"}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": None}, "factor"),
+    ("comparacion", {"tipo": "velocidad", "factor": 1, "extra": 0}, "extra"),
+    ("comparacion", {"tipo": "otra"},
+     "valen: pausar, reanudar, cancelar, vista, velocidad, finalizar"),
 ])
 def test_ordenes_que_no_valen(tipo_trabajo, orden, mensaje) -> None:
     with pytest.raises(ValueError, match=mensaje):
         validar_orden(tipo_trabajo, orden)
+
+
+@pytest.mark.parametrize("factor", [0.5, 1, 2])
+def test_la_velocidad_entera_se_normaliza_a_real(factor) -> None:
+    # El navegador manda 1 y 2 como enteros en JSON; al trabajo le llegan como reales.
+    orden = validar_orden("comparacion", {"tipo": "velocidad", "factor": factor})
+    assert orden == {"tipo": "velocidad", "factor": float(factor)}
+    assert type(orden["factor"]) is float
+
+
+def test_velocidades_del_contrato() -> None:
+    assert VELOCIDADES == (0.5, 1.0, 2.0)
+    assert VELOCIDAD_INICIAL in VELOCIDADES
+
+
+def test_el_simulado_del_frontend_admite_las_mismas_ordenes() -> None:
+    # El servidor simulado de web/ rechaza las órdenes que no son de cada tipo de trabajo,
+    # como el real; las dos listas tienen que coincidir.
+    ruta = CONFIGS.parent / "web" / "src" / "simulado" / "trabajos.js"
+    codigo = ruta.read_text(encoding="utf-8")
+    bloque = re.search(r"ORDENES_POR_TIPO = Object\.freeze\(\{(.*?)\}\);", codigo, re.S).group(1)
+    simulado = {tipo: re.findall(r"'(\w+)'", lista)
+                for tipo, lista in re.findall(r"(\w+): Object\.freeze\(\[(.*?)\]\)", bloque)}
+    real = {tipo: [m.model_fields["tipo"].annotation.__args__[0] for m in modelos]
+            for tipo, modelos in ORDENES_POR_TIPO.items()}
+    assert simulado == real
 
 
 def test_cada_tipo_de_trabajo_admite_finalizar() -> None:
@@ -401,6 +448,44 @@ def test_la_calidad_de_la_vista_sale_del_dashboard(tmp_path, monkeypatch) -> Non
             "entorno": "cartpole", "metodo": "experto", "vista": True}).status_code == 201
     gestor.cerrar()
     assert creados[0]["calidad_jpeg"] == 30
+
+
+def test_argumentos_vista_da_la_calidad_y_la_imagen_de_cada_entorno() -> None:
+    for entorno in TipoEntorno:
+        assert rutas_laboratorio.argumentos_vista(DASHBOARD, entorno.value) == {
+            "calidad_jpeg": DASHBOARD["vista"]["calidad_jpeg"],
+            "imagen": DASHBOARD["vista"]["imagen"].get(entorno.value)}
+    assert rutas_laboratorio.argumentos_vista(DASHBOARD, "reacher")["imagen"]["ancho"] == 720
+    assert rutas_laboratorio.argumentos_vista(DASHBOARD, "cartpole")["imagen"] is None
+
+
+@pytest.mark.parametrize("entorno", ["cartpole", "reacher", "halfcheetah"])
+def test_el_trabajador_recibe_la_imagen_de_su_entorno(cliente, encolados, entorno) -> None:
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": entorno,
+                                                          "metodo": "experto"})
+    assert respuesta.status_code == 201, respuesta.json()
+    assert encolados[0]["argumentos"]["imagen"] == DASHBOARD["vista"]["imagen"].get(entorno)
+    assert "imagen" not in respuesta.json()["argumentos"]
+
+
+def test_al_reanudar_lleva_la_imagen_de_ahora(cliente_y_gestor, raiz, encolados) -> None:
+    """Un cortado de antes de vista.imagen (sin la clave) se reanuda con la de su entorno."""
+    from src.data.en_curso import escribir_argumentos, leer_argumentos
+
+    cliente, gestor = cliente_y_gestor
+    respuesta = cliente.post("/api/entrenamientos", json={"entorno": "reacher",
+                                                          "metodo": "experto"})
+    assert respuesta.status_code == 201, respuesta.json()
+    gestor.esperar(respuesta.json()["id"], 30)
+    id_cortado = respuesta.json()["argumentos"]["en_curso"]
+    carpeta = raiz / CARPETA_EN_CURSO / id_cortado
+    metodo, guardados = leer_argumentos(carpeta)
+    del guardados["imagen"]
+    escribir_argumentos(carpeta, metodo, guardados)
+    assert cliente.post(f"/api/entrenamientos/cortados/{id_cortado}/reanudar",
+                        json={}).status_code == 201
+    assert encolados[-1]["argumentos"]["imagen"] == DASHBOARD["vista"]["imagen"]["reacher"]
+    assert leer_argumentos(carpeta)[1]["imagen"] == DASHBOARD["vista"]["imagen"]["reacher"]
 
 
 def test_lo_que_pide_el_usuario_llega_tal_cual(cliente, raiz, encolados) -> None:
@@ -1316,10 +1401,14 @@ class ComprobacionFalsa:
         return self.motivo
 
 
-def _cliente_wandb(comprobacion) -> tuple[TestClient, GestorTrabajos]:
-    """App con una comprobación de W&B dada (hay que cerrar el gestor)."""
+def _cliente_wandb(comprobacion, tmp_path: Path) -> tuple[TestClient, GestorTrabajos]:
+    """App con una comprobación de W&B dada (hay que cerrar el gestor).
+
+    Con una biblioteca temporal: los entrenamientos que encola dejan su carpeta en
+    .en_curso, que con configs/ tal cual sería la biblioteca local.
+    """
     gestor = GestorTrabajos(1)
-    return TestClient(crear_app(CONFIG, gestor, comprobacion)), gestor
+    return TestClient(crear_app(configs_con_biblioteca(tmp_path), gestor, comprobacion)), gestor
 
 
 def _esperar_comprobado(cliente: TestClient) -> dict:
@@ -1334,9 +1423,9 @@ def _esperar_comprobado(cliente: TestClient) -> dict:
     pytest.fail("no terminó la comprobación de W&B")
 
 
-def test_al_arrancar_se_comprueba_wandb_y_se_puede_repetir() -> None:
+def test_al_arrancar_se_comprueba_wandb_y_se_puede_repetir(tmp_path: Path) -> None:
     comprobacion = ComprobacionFalsa("no hay sesión")
-    cliente, gestor = _cliente_wandb(comprobacion)
+    cliente, gestor = _cliente_wandb(comprobacion, tmp_path)
     with cliente:
         assert _esperar_comprobado(cliente) == {"disponible": False, "motivo": "no hay sesión"}
         comprobacion.motivo = None  # el usuario hace wandb login
@@ -1350,8 +1439,8 @@ def test_al_arrancar_se_comprueba_wandb_y_se_puede_repetir() -> None:
 ENTRENAR_CON_WANDB = {"entorno": "cartpole", "metodo": "experto", "wandb": True}
 
 
-def test_entrenar_con_wandb_sin_sesion_da_503_con_el_motivo() -> None:
-    cliente, gestor = _cliente_wandb(ComprobacionFalsa("la clave no vale"))
+def test_entrenar_con_wandb_sin_sesion_da_503_con_el_motivo(tmp_path: Path) -> None:
+    cliente, gestor = _cliente_wandb(ComprobacionFalsa("la clave no vale"), tmp_path)
     with cliente:
         _esperar_comprobado(cliente)
         respuesta = cliente.post("/api/entrenamientos", json=ENTRENAR_CON_WANDB)
@@ -1365,8 +1454,8 @@ def test_entrenar_con_wandb_sin_sesion_da_503_con_el_motivo() -> None:
     gestor.cerrar()
 
 
-def test_entrenar_con_wandb_con_sesion_sigue_adelante() -> None:
-    cliente, gestor = _cliente_wandb(ComprobacionFalsa(None))
+def test_entrenar_con_wandb_con_sesion_sigue_adelante(tmp_path: Path) -> None:
+    cliente, gestor = _cliente_wandb(ComprobacionFalsa(None), tmp_path)
     with cliente:
         _esperar_comprobado(cliente)
         grupos = []

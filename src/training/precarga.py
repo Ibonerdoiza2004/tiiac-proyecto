@@ -271,7 +271,8 @@ def _precargar_entrega(cfg: dict[str, Any], biblioteca: Biblioteca, artefactos: 
             try:
                 ficha = agregar_nuevo(
                     biblioteca.raiz, entorno, tipo,
-                    f"{tipo.upper()} · {cantidad} partidas · repetición {repeticion}",
+                    f"{tipo.upper()} · {cantidad} {'partida' if cantidad == 1 else 'partidas'}"
+                    f" · repetición {repeticion}",
                     "entrega", escribir, artefacto=artefacto.name)
             except ValueError as error:
                 informar(f"{entorno}: se omite {artefacto.name}: {error}")

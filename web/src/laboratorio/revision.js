@@ -15,6 +15,24 @@ import { errorNombre } from '../biblioteca/textos.js';
  */
 export const contar = (cantidad, singular, plural) => `${cantidad} ${cantidad === 1 ? singular : plural}`;
 
+const dosCifras = (n) => String(n).padStart(2, '0');
+
+/**
+ * Nombre del conjunto si no se escribe ninguno, con la forma de los modelos del dashboard
+ * («GAIL · CartPole · dd/mm hh:mm», nombre_por_defecto de src/data/biblioteca.py):
+ * «Partidas a mano · CartPole · 05/12 13:20» o «Partidas del experto · …».
+ *
+ * @param {string} modo 'manual' o 'experto' (MODOS de api/laboratorio.js).
+ * @param {string} entorno Nombre del entorno para mostrar («CartPole»).
+ * @param {Date} [fecha]
+ * @returns {string}
+ */
+export function nombreSesionPorDefecto(modo, entorno, fecha = new Date()) {
+  const quien = modo === 'manual' ? 'Partidas a mano' : 'Partidas del experto';
+  return `${quien} · ${entorno} · ${dosCifras(fecha.getDate())}/${dosCifras(fecha.getMonth() + 1)} `
+    + `${dosCifras(fecha.getHours())}:${dosCifras(fecha.getMinutes())}`;
+}
+
 /**
  * Elección inicial: todas las partidas.
  *

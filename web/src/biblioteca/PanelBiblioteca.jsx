@@ -83,7 +83,7 @@ export default function PanelBiblioteca({ entorno, api, visita = 0 }) {
                 </select>
               </label>
             ) : null}
-            <button type="button" className="enlace" onClick={lista.recargar}>Actualizar</button>
+            <button type="button" className="actualizar" onClick={lista.recargar}>Actualizar</button>
           </div>
           {lista.error ? <p className="error" role="alert">No se pudo cargar la lista ({lista.error}).</p> : null}
           {!lista.datos && !lista.error ? <p className="nota">Cargando…</p> : null}

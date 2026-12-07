@@ -21,7 +21,7 @@ from src.app.ajustes import cargar_dashboard, comprobar_esquemas
 from src.app.contrato import EntornoApi, EstadoApi, WandbApi
 from src.app import estado_wandb as modulo_wandb
 from src.app.estado_wandb import Comprobacion, EstadoWandb
-from src.app.rutas_biblioteca import crear_router_biblioteca
+from src.app.rutas_biblioteca import NOMBRE_BIBLIOTECA, crear_router_biblioteca
 from src.app.rutas_comparar import crear_router_comparar
 from src.app.rutas_laboratorio import crear_router_laboratorio
 from src.app.rutas_trabajos import crear_router_trabajos
@@ -39,6 +39,11 @@ SIN_FRONTEND = ("El frontend no está compilado: ejecuta `npm ci` y `npm run bui
 PUERTO_MAXIMO = 65535
 # Textos, niveles y rangos del formulario, junto al YAML base.
 ARCHIVO_DASHBOARD = "dashboard.yaml"
+# Raíz del proyecto y lo que sale en su lugar, y en el de la carpeta del YAML base, en el
+# error de un trabajo (GestorTrabajos.ocultar_en_errores): las rutas no salen del servidor.
+RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
+NOMBRE_PROYECTO = "<proyecto>"
+NOMBRE_CONFIGS = "<configs>"
 
 
 def config_aplicativo(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -134,6 +139,9 @@ def crear_app(ruta_config: Path = CONFIG_POR_DEFECTO,
     comprobar_esquemas(Path(ruta_config), dashboard)
     gestor = gestor or GestorTrabajos(aplicativo["procesos"])
     biblioteca = Biblioteca(aplicativo["biblioteca"], {e.id: e.gym for e in entornos})
+    gestor.ocultar_en_errores({biblioteca.raiz: NOMBRE_BIBLIOTECA,
+                               Path(ruta_config).parent: NOMBRE_CONFIGS,
+                               RAIZ_PROYECTO: NOMBRE_PROYECTO})
     limpiar_sesiones(biblioteca.raiz)
     estado_wandb = EstadoWandb(comprobar_wandb or modulo_wandb.comprobar_sesion_wandb)
 

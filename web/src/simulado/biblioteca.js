@@ -12,6 +12,7 @@
 import { LARGO_NOMBRE } from '../api/biblioteca.js';
 import { ErrorApi } from '../api/http.js';
 import { ENTORNOS, buscarEntorno } from '../entornos.js';
+import { contar } from '../laboratorio/revision.js';
 import { crearAlmacen } from './almacen.js';
 import PERFILES from './perfiles.json';
 
@@ -41,9 +42,9 @@ export function modelosIniciales(entorno) {
       origen: 'congelado', detalles: { ...duracion(entorno, 'experto'),
         objetivo: campoExperto(entorno, 'retorno_objetivo') } },
     ...[1, 10].flatMap((cantidad) => [
-      { ...base, id: `gail-${entorno}-${cantidad}`, tipo: 'gail', nombre: `GAIL · ${cantidad} partidas`,
+      { ...base, id: `gail-${entorno}-${cantidad}`, tipo: 'gail', nombre: `GAIL · ${contar(cantidad, 'partida', 'partidas')}`,
         origen: 'entrega', detalles: { cantidad, repeticion: 0, ...duracion(entorno, 'gail') } },
-      { ...base, id: `bc-${entorno}-${cantidad}`, tipo: 'bc', nombre: `BC · ${cantidad} partidas`,
+      { ...base, id: `bc-${entorno}-${cantidad}`, tipo: 'bc', nombre: `BC · ${contar(cantidad, 'partida', 'partidas')}`,
         origen: 'entrega', detalles: { subconjunto: cantidad, repeticion: 0, ...duracion(entorno, 'bc') } },
     ]),
   ];

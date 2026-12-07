@@ -81,7 +81,8 @@ class RunFalso:
 def _argumentos(tmp_path: Path, **cambios) -> dict:
     """Argumentos de un experto de CartPole con los tamaños del smoke."""
     argumentos = {"ruta_config": str(CONFIG), "biblioteca": str(tmp_path / "biblioteca"),
-                  "calidad_jpeg": 80, "entorno": "cartpole", "nombre": "Mi experto",
+                  "calidad_jpeg": 80, "imagen": None, "entorno": "cartpole",
+                  "nombre": "Mi experto",
                   "ajustes": copy.deepcopy(SMOKE), "semilla": 123, "vista": False,
                   "wandb": {"activo": False, "grupo": None}, "huella_config": None,
                   "checkpoint": None}
@@ -117,6 +118,9 @@ def test_argumentos_validos(tmp_path):
     (lambda a: a.update(huella_config="A" * 64), "huella_config"),
     (lambda a: a.update(huella_config=3), "huella_config"),
     (lambda a: a.pop("huella_config"), "exactamente"),
+    (lambda a: a.pop("imagen"), "exactamente"),
+    (lambda a: a.update(imagen={"ancho": 0, "alto": 480, "camara": {}}), "imagen: ancho"),
+    (lambda a: a.update(imagen=[720, 480]), "imagen: .*exactamente"),
 ])
 def test_argumentos_no_validos(tmp_path, cambio, mensaje):
     argumentos = _argumentos(tmp_path)
@@ -814,8 +818,9 @@ def modelos(tmp_path_factory) -> tuple[Path, dict[str, str]]:
 
 def _argumentos_comparar(raiz: Path, modelos: list[str], **cambios) -> dict:
     argumentos = {"ruta_config": str(CONFIG), "biblioteca": str(raiz), "calidad_jpeg": 80,
-                  "entorno": "cartpole", "modelos": modelos, "aleatorio": True,
-                  "partidas": 3, "semilla": None, "vista": False}
+                  "imagen": None, "entorno": "cartpole", "modelos": modelos, "aleatorio": True,
+                  "partidas": 3, "semilla": None, "vista": False,
+                  "mosaico": {"ancho": 360, "alto": 240}}
     argumentos.update(cambios)
     return argumentos
 
@@ -850,6 +855,10 @@ def test_argumentos_de_comparacion_validos(tmp_path):
     ({"biblioteca": ""}, "biblioteca"),
     ({"semilla": -1}, "semilla"), ({"semilla": True}, "semilla"), ({"semilla": 1.5}, "semilla"),
     ({"semilla": "9000"}, "semilla"),
+    ({"imagen": {"ancho": 720, "alto": 480, "camara": {"distance": 0}}}, "imagen: distance"),
+    ({"mosaico": None}, "mosaico: "), ({"mosaico": {"ancho": 360}}, "mosaico: "),
+    ({"mosaico": {"ancho": 0, "alto": 240}}, "mosaico: ancho"),
+    ({"mosaico": {"ancho": 360, "alto": 2.5}}, "mosaico: alto"),
 ])
 def test_argumentos_de_comparacion_que_no_valen(tmp_path, cambio, mensaje):
     with pytest.raises(ValueError, match=mensaje):
@@ -865,6 +874,69 @@ def test_argumentos_de_comparacion_que_no_valen(tmp_path, cambio, mensaje):
 def test_argumentos_de_comparacion_con_claves_de_mas_o_de_menos(argumentos):
     with pytest.raises(ValueError, match="exactamente"):
         comprobar_argumentos_comparacion(argumentos)
+
+
+class _Parado(Exception):
+    """Lo lanza el espía en lugar de entrenar."""
+
+
+@pytest.mark.parametrize("metodo", ["experto", "gail"])
+def test_el_entrenador_recibe_la_imagen(tmp_path, monkeypatch, metodo):
+    """La imagen de los argumentos llega al entrenador, que crea con ella el entorno que
+    dibuja la vista."""
+    imagen = {"ancho": 96, "alto": 64, "camara": {}}
+    recibidas = []
+
+    def espia(*args, **kwargs):
+        recibidas.append(kwargs.get("imagen"))
+        raise _Parado
+
+    if metodo == "experto":
+        monkeypatch.setattr(trabajadores, "entrenar_experto", espia)
+        argumentos, tarea = _argumentos(tmp_path, imagen=imagen), tarea_entrenar_experto
+    else:
+        monkeypatch.setattr(trabajadores, "entrenar_gail", espia)
+        raiz = tmp_path / "biblioteca"
+        argumentos = _argumentos_imitacion(tmp_path, [_conjunto(raiz)], imagen=imagen)
+        tarea = tarea_entrenar_gail
+    with pytest.raises(_Parado):
+        tarea(argumentos, CanalFalso())
+    assert recibidas == [imagen]
+
+
+def test_la_comparacion_dibuja_con_la_imagen_pedida(tmp_path, monkeypatch):
+    """En Reacher, el entorno se crea con vista.imagen y el mosaico sale con casillas de
+    vista.mosaico; los retornos, los mismos que con la imagen de Gymnasium."""
+    import io
+
+    from PIL import Image
+
+    from src.training import trabajadores
+
+    imagen = {"ancho": 96, "alto": 64, "camara": {"trackbodyid": 0, "distance": 0.9,
+                                                  "elevation": -90.0}}
+    pedidas = []
+    original = trabajadores.crear_entorno
+
+    def espia(cfg, semilla, render_mode=None, imagen=None):
+        pedidas.append(imagen)
+        return original(cfg, semilla, render_mode=render_mode, imagen=imagen)
+
+    monkeypatch.setattr(trabajadores, "crear_entorno", espia)
+
+    def comparar(con_imagen: bool) -> tuple[set[tuple[int, int]], dict]:
+        canal = CanalFalso()
+        resultado = tarea_comparar(_argumentos_comparar(
+            tmp_path, [], entorno="reacher", partidas=1, vista=True,
+            imagen=imagen if con_imagen else None, mosaico={"ancho": 48, "alto": 32}), canal)
+        return {Image.open(io.BytesIO(datos)).size for datos in canal.imagenes}, resultado
+
+    tamanos, resultado = comparar(True)
+    tamanos_gym, resultado_gym = comparar(False)
+    assert pedidas == [imagen, None]
+    # Un solo agente (el aleatorio): el mosaico es una casilla.
+    assert tamanos == tamanos_gym == {(48, 32)}
+    assert resultado == resultado_gym
 
 
 def test_compara_como_la_evaluacion_de_la_e1(modelos):
@@ -984,13 +1056,281 @@ def test_la_vista_va_a_velocidad_real(tmp_path):
     assert time.monotonic() - inicio >= pasos / 50
 
 
-def test_la_vista_se_enciende_y_apaga_con_ordenes(tmp_path):
-    canal = CanalFalso([[], [], [{"tipo": "vista", "activa": True}], [],
-                        [{"tipo": "vista", "activa": False}]])
-    tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=1), canal)
-    # Se enciende al leer la tercera orden (antes del tercer paso) y se apaga en la
-    # quinta: se dibujan el tercer y el cuarto paso.
-    assert len(canal.imagenes) == 2
+def test_encender_la_vista_a_mitad_la_ensena_desde_la_ronda_siguiente(tmp_path):
+    # La primera llamada es antes de empezar la ronda 0; la segunda, en su primer paso.
+    canal = CanalFalso([[], [{"tipo": "vista", "activa": True}]])
+    tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=2), canal)
+    # La ronda 0 no se capturó: solo se enseña la 1 (su estado inicial y cada paso).
+    assert len(canal.imagenes) == canal.progresos[1]["pasos"] + 1
+
+
+@pytest.mark.parametrize("vista", [True, False])
+def test_la_orden_de_velocidad_llega_al_pase_sin_cambiar_los_retornos(tmp_path, monkeypatch,
+                                                                      vista):
+    """La velocidad cambia en marcha (también con la vista apagada: vale para cuando se
+    encienda) y no toca lo que se juega."""
+    from src.training import trabajadores
+
+    sin = tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=2), CanalFalso())
+    velocidades = []
+    Pase = trabajadores.PaseMosaico
+
+    class PaseEspia(Pase):
+        @Pase.velocidad.setter
+        def velocidad(self, valor):
+            velocidades.append(valor)
+            Pase.velocidad.fset(self, valor)
+
+    monkeypatch.setattr(trabajadores, "PaseMosaico", PaseEspia)
+    ordenes = [[], [{"tipo": "velocidad", "factor": 2}], [{"tipo": "velocidad", "factor": 0.5}]]
+    canal = CanalFalso(ordenes)
+    resultado = tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=2, vista=vista),
+                               canal)
+    assert velocidades == [1.0, 2.0, 0.5]  # la inicial y las dos órdenes
+    assert resultado == sin
+
+
+class CanalRegistro(CanalFalso):
+    """Apunta en un solo registro, en orden, imágenes y progresos (los dos los manda el
+    pase con la vista encendida)."""
+
+    def __init__(self, ordenes: list[list[dict]] | None = None) -> None:
+        super().__init__(ordenes)
+        self.registro: list[tuple] = []
+
+    def progreso(self, medidas: dict) -> None:
+        super().progreso(medidas)
+        self.registro.append(("progreso", medidas["partida"], medidas["modelo"]))
+
+    def imagen(self, datos: bytes) -> None:
+        super().imagen(datos)
+        self.registro.append(("imagen",))
+
+
+@pytest.fixture
+def rapido(monkeypatch):
+    """El mosaico se enseña a 1000 imágenes por segundo: lo que se mira no es el ritmo."""
+    from src.training import trabajadores
+
+    monkeypatch.setattr(trabajadores, "_fps", lambda entorno, cfg: 1000)
+
+
+def _imagenes_por_ronda(progresos: list[dict], agentes: int) -> list[int]:
+    """Imágenes de cada ronda: el estado inicial y cada paso de la partida más larga."""
+    rondas = [progresos[i:i + agentes] for i in range(0, len(progresos), agentes)]
+    return [max(p["pasos"] for p in ronda) + 1 for ronda in rondas]
+
+
+def test_todos_los_modelos_se_ven_a_la_vez_en_un_mosaico(modelos, rapido):
+    """Tres agentes: cuadrícula de 2 × 2 (una casilla vacía) con casillas de vista.mosaico;
+    cada ronda dura lo que su partida más larga y los retornos no cambian."""
+    import io
+
+    from PIL import Image
+
+    raiz, ids = modelos
+    modelos_comparados = [ids["bc"], ids["gail"]]
+    argumentos = _argumentos_comparar(raiz, modelos_comparados, partidas=2, vista=True,
+                                      mosaico={"ancho": 48, "alto": 32})
+    canal = CanalRegistro()
+    con = tarea_comparar(argumentos, canal)
+    sin = tarea_comparar(_argumentos_comparar(raiz, modelos_comparados, partidas=2),
+                         CanalFalso())
+    assert con == sin
+    assert {Image.open(io.BytesIO(datos)).size for datos in canal.imagenes} == {(98, 66)}
+    assert len(canal.imagenes) == sum(_imagenes_por_ronda(canal.progresos, 3))
+
+
+def test_los_progresos_de_una_ronda_salen_al_acabar_de_ensenarla(modelos, rapido,
+                                                                  monkeypatch):
+    """Y en orden; la ronda siguiente se juega mientras tanto, como mucho una esperando."""
+    from src.training import trabajadores
+
+    raiz, ids = modelos
+    esperando = []
+    Pase = trabajadores.PaseMosaico
+
+    class PaseEspia(Pase):
+        def encolar(self, ronda):
+            esperando.append(self.en_espera)
+            super().encolar(ronda)
+
+    monkeypatch.setattr(trabajadores, "PaseMosaico", PaseEspia)
+    canal = CanalRegistro()
+    tarea_comparar(_argumentos_comparar(raiz, [ids["bc"]], partidas=4, vista=True), canal)
+    assert esperando == [0, 0, 0, 0]
+    assert [(p["partida"], p["modelo"]) for p in canal.progresos] == [
+        (r, m) for r in range(4) for m in (ids["bc"], "aleatorio")]
+    # Antes del primer progreso de la ronda r han salido todas sus imágenes y las de antes.
+    por_ronda = np.cumsum(_imagenes_por_ronda(canal.progresos, 2))
+    for r in range(4):
+        primero = canal.registro.index(("progreso", r, ids["bc"]))
+        assert canal.registro[:primero].count(("imagen",)) == por_ronda[r]
+
+
+@pytest.mark.parametrize("ordenes, ensenadas", [
+    ([[], [{"tipo": "vista", "activa": False}]], []),
+    ([[], [{"tipo": "vista", "activa": False}], [{"tipo": "vista", "activa": True}]], [1]),
+])
+def test_apagar_la_vista_a_mitad_de_ronda_no_la_ensena(tmp_path, rapido, ordenes, ensenadas):
+    """Aunque se vuelva a encender en la misma ronda: sus casillas no están enteras. Sus
+    progresos salen igual, en orden."""
+    canal = CanalRegistro(ordenes)
+    resultado = tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=2, vista=True),
+                               canal)
+    assert resultado == tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=2),
+                                       CanalFalso())
+    assert [p["partida"] for p in canal.progresos] == [0, 1]
+    assert len(canal.imagenes) == sum(canal.progresos[r]["pasos"] + 1 for r in ensenadas)
+
+
+def test_apagar_la_vista_antes_de_la_ronda_no_la_captura(tmp_path, monkeypatch):
+    """La primera orden se lee justo antes de jugar la ronda 0: apagada ahí, no se dibuja
+    nada y cada progreso sale al momento, desde la propia comparación."""
+    import threading
+
+    from src.training import vista
+
+    capturas = []
+    original = vista.casilla_jpeg
+    monkeypatch.setattr(vista, "casilla_jpeg",
+                        lambda *args: capturas.append(1) or original(*args))
+    hilos = []
+
+    class CanalHilos(CanalFalso):
+        def progreso(self, medidas: dict) -> None:
+            super().progreso(medidas)
+            hilos.append(threading.current_thread())
+
+    canal = CanalHilos([[{"tipo": "vista", "activa": False}]])
+    tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=2, vista=True), canal)
+    assert capturas == [] and canal.imagenes == []
+    assert len(hilos) == 2 and set(hilos) == {threading.main_thread()}
+
+
+def test_apagada_a_mitad_de_ronda_no_se_captura_a_nadie_mas(modelos, monkeypatch):
+    """La segunda lectura de órdenes es el primer paso del primer modelo: desde ahí no se
+    dibuja nada, tampoco la partida del agente siguiente de esa ronda."""
+    from src.training import vista
+
+    raiz, ids = modelos
+    capturas = []
+    original = vista.casilla_jpeg
+    monkeypatch.setattr(vista, "casilla_jpeg",
+                        lambda *args: capturas.append(1) or original(*args))
+    canal = CanalFalso([[], [{"tipo": "vista", "activa": False}]])
+    tarea_comparar(_argumentos_comparar(raiz, [ids["bc"]], partidas=2, vista=True), canal)
+    assert len(capturas) == 1  # solo el estado inicial de la primera partida
+    assert canal.imagenes == [] and len(canal.progresos) == 4
+
+
+def test_apagarla_mientras_se_espera_hueco_no_desordena_los_progresos(tmp_path):
+    """Con la ronda 1 esperando a que acabe de enseñarse la 0, se apaga la vista: la
+    ronda 2 se juega sin vista, pero sus progresos no salen antes que los de la 1, que
+    manda el pase (aquí, despacio)."""
+    import threading
+
+    class CanalLento(CanalRegistro):
+        def ordenes(self) -> list[dict]:
+            return [{"tipo": "vista", "activa": False}] if self.imagenes else []
+
+        def progreso(self, medidas: dict) -> None:
+            if threading.current_thread() is not threading.main_thread():
+                time.sleep(0.2)
+            super().progreso(medidas)
+
+    canal = CanalLento()
+    tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=3, vista=True), canal)
+    assert [p["partida"] for p in canal.progresos] == [0, 1, 2]
+
+
+def test_un_error_mientras_se_ensena_no_manda_lo_que_quedaba(tmp_path):
+    """La comparación falla con la ronda 0 aún en pantalla: no se espera a enseñarla ni
+    salen sus progresos después del error."""
+    class CanalQueFalla(CanalFalso):
+        def ordenes(self) -> list[dict]:
+            if self.imagenes:
+                raise RuntimeError("se cayó")
+            return []
+
+    canal = CanalQueFalla()
+    with pytest.raises(RuntimeError, match="se cayó"):
+        tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=2, vista=True), canal)
+    time.sleep(0.3)  # el pase ya no manda nada
+    assert canal.progresos == [] and len(canal.imagenes) < 5
+
+
+def test_el_mosaico_rotula_cada_modelo_con_su_nombre(modelos, rapido, monkeypatch):
+    from src.training import vista
+
+    raiz, ids = modelos
+    nombres = []
+    original = vista.componer_mosaico
+
+    def espia(casillas, nombres_casillas, *args):
+        nombres.append(list(nombres_casillas))
+        return original(casillas, nombres_casillas, *args)
+
+    monkeypatch.setattr(vista, "componer_mosaico", espia)
+    tarea_comparar(_argumentos_comparar(raiz, [ids["gail"], ids["bc"]], partidas=1,
+                                        vista=True), CanalFalso())
+    biblioteca = Biblioteca(raiz, trabajadores.entornos_gym(CONFIG))
+    esperados = [biblioteca.obtener(ids["gail"])["nombre"],
+                 biblioteca.obtener(ids["bc"])["nombre"], "Aleatorio"]
+    assert nombres and all(n == esperados for n in nombres)
+
+
+def test_la_ronda_siguiente_se_juega_mientras_se_ensena_la_anterior(tmp_path, monkeypatch):
+    """A los fps del entorno, enseñar una ronda tarda más que jugarla: cada ronda, salvo
+    la primera, se encola con la anterior aún en pantalla."""
+    from src.training import trabajadores
+
+    ociosos = []
+    Pase = trabajadores.PaseMosaico
+
+    class PaseEspia(Pase):
+        def encolar(self, ronda):
+            ociosos.append(self.ocioso)
+            super().encolar(ronda)
+
+    monkeypatch.setattr(trabajadores, "PaseMosaico", PaseEspia)
+    tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=3, vista=True), CanalFalso())
+    assert ociosos == [True, False, False]
+
+
+def test_finalizar_mientras_se_ensena_la_ultima_la_corta(tmp_path):
+    """Ya jugada, cuenta como completa; no se espera a que acabe de enseñarse."""
+    canal = CanalFinalizarAlVer()
+    resultado = tarea_comparar(_argumentos_comparar(tmp_path, [], partidas=1, vista=True),
+                               canal)
+    assert resultado["incompleta"] is False and resultado["partidas"] == 1
+    assert len(canal.progresos) == 1
+    assert len(canal.imagenes) < canal.progresos[0]["pasos"] + 1
+
+
+class CanalFinalizarAlVer(CanalRegistro):
+    """Pide finalizar en cuanto sale la primera imagen del mosaico."""
+
+    def ordenes(self) -> list[dict]:
+        return [{"tipo": "finalizar"}] if self.imagenes else []
+
+
+def test_finalizar_mientras_se_ensena_manda_las_rondas_ya_jugadas(modelos):
+    """A los fps del entorno: la ronda 0 se está enseñando y la 1 ya está jugada o a medias.
+    Las jugadas enteras mandan sus progresos sin enseñarse más y cuentan; la que estaba a
+    medias, no."""
+    raiz, ids = modelos
+    argumentos = _argumentos_comparar(raiz, [ids["bc"]], partidas=3, vista=True)
+    canal = CanalFinalizarAlVer()
+    resultado = tarea_comparar(argumentos, canal)
+    completa = tarea_comparar(_argumentos_comparar(raiz, [ids["bc"]], partidas=3),
+                              CanalFalso())
+    assert resultado["incompleta"] is True and 1 <= resultado["partidas"] < 3
+    ResultadoComparacion.model_validate(resultado)
+    for parcial, entera in zip(resultado["modelos"], completa["modelos"], strict=True):
+        assert parcial["retornos"] == entera["retornos"][:resultado["partidas"]]
+    assert len(canal.progresos) == 2 * resultado["partidas"]
+    assert len(canal.imagenes) < _imagenes_por_ronda(canal.progresos, 2)[0]
 
 
 def _escribir(ruta: Path) -> None:
@@ -1040,6 +1380,35 @@ def test_con_el_gestor_la_vista_y_finalizar_llegan_a_la_comparacion(gestor, tmp_
     resultado = ResultadoComparacion.model_validate(final["resultado"])
     assert resultado.incompleta and 1 <= resultado.partidas < 1000
     assert len(resultado.modelos[0].retornos) == resultado.partidas
+
+
+def test_con_el_gestor_pausar_cambiar_la_velocidad_y_finalizar_mientras_se_ensena(gestor,
+                                                                                tmp_path):
+    """En pausa no sale ninguna imagen; la velocidad se puede cambiar en pausa y finalizar
+    la saca de la pausa y termina con las rondas completas."""
+    argumentos = _argumentos_comparar(tmp_path, [], partidas=1000, vista=True)
+    trabajo = gestor.crear("comparacion", TAREA_COMPARAR, argumentos)
+    imagenes = []
+    dejar = gestor.suscribir(trabajo["id"], lambda evento: imagenes.append(1)
+                             if evento.get("tipo") == "imagen" else None)[1]
+    try:
+        _esperar_hasta(lambda: len(gestor.historial(trabajo["id"])) >= 1)
+        assert gestor.pausar(trabajo["id"])["estado"] == "pausado"
+        time.sleep(0.3)  # lo que ya iba por las tuberías
+        antes = len(imagenes)
+        time.sleep(0.5)
+        assert len(imagenes) == antes
+        gestor.enviar_orden(trabajo["id"], {"tipo": "velocidad", "factor": 2.0})
+        gestor.reanudar(trabajo["id"])
+        _esperar_hasta(lambda: len(imagenes) > antes)
+        gestor.pausar(trabajo["id"])
+        gestor.enviar_orden(trabajo["id"], {"tipo": "finalizar"}, reanudar=True)
+        final = gestor.esperar(trabajo["id"], LIMITE)
+    finally:
+        dejar()
+    assert final["estado"] == "terminado", final["error"]
+    resultado = ResultadoComparacion.model_validate(final["resultado"])
+    assert resultado.incompleta and 1 <= resultado.partidas < 1000
 
 
 # --- checkpoints de BC ----------------------------------------------------------------------

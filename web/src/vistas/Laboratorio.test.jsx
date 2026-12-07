@@ -18,9 +18,9 @@ const pulsar = (nombre) => act(async () => {
   fireEvent.click(screen.getByText(nombre, { selector: 'button' }));
 });
 
-async function jugarUnaPartida(origen) {
+async function jugarUnaPartida(origen, apiEntrenamiento = ENTRENAMIENTO) {
   const doble = apiConSocket();
-  const vista = render(<Laboratorio entorno={origen} api={doble.api} apiEntrenamiento={ENTRENAMIENTO} />);
+  const vista = render(<Laboratorio entorno={origen} api={doble.api} apiEntrenamiento={apiEntrenamiento} />);
   await act(async () => {});
   await pulsar('Ver agente');
   await pulsar('Ver al experto');
@@ -46,6 +46,88 @@ function esperarPanelLimpio() {
   }
 }
 
+describe('vista al empezar', () => {
+  it('mientras llega la primera imagen dice que la espera', async () => {
+    // Regresión: con la sesión ya en marcha decía «Inicia una sesión para ver el entorno».
+    const doble = apiConSocket();
+    render(<Laboratorio entorno="cartpole" api={doble.api} apiEntrenamiento={ENTRENAMIENTO} />);
+    await act(async () => {});
+    expect(screen.getByText('Inicia una sesión para ver el entorno.')).toBeInTheDocument();
+    await pulsar('Ver agente');
+    await pulsar('Ver al experto');
+    expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
+    const socket = doble.sockets[0];
+    const trabajo = trabajoDePrueba('s1', 'sesion', { entorno: 'cartpole', modo: 'experto', partidas: 15 });
+    act(() => {
+      socket.abrir();
+      socket.recibir(mensajes.estado(trabajo, 'en_marcha'));
+      socket.recibir(mensajes.historial());
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('En marcha');
+    expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
+    expect(screen.queryByText('Inicia una sesión para ver el entorno.')).not.toBeInTheDocument();
+    act(() => socket.recibir(new Blob(['imagen'])));
+    expect(screen.queryByText('Esperando la primera imagen…')).not.toBeInTheDocument();
+    expect(screen.getByAltText(/última imagen/)).toBeInTheDocument();
+  });
+});
+
+describe('bloqueo del entorno', () => {
+  it('avisa mientras la sesión de juego está abierta, también en la revisión', async () => {
+    const doble = apiConSocket();
+    const ocupado = vi.fn();
+    render(<Laboratorio entorno="cartpole" api={doble.api} apiEntrenamiento={ENTRENAMIENTO}
+      alCambiarOcupado={ocupado} />);
+    await act(async () => {});
+    expect(ocupado).toHaveBeenLastCalledWith(false);
+    await pulsar('Ver agente');
+    await pulsar('Ver al experto');
+    expect(ocupado).toHaveBeenLastCalledWith(true);
+    const socket = doble.sockets[0];
+    const trabajo = trabajoDePrueba('s1', 'sesion', { entorno: 'cartpole', modo: 'experto', partidas: 15 });
+    act(() => {
+      socket.abrir();
+      socket.recibir(mensajes.estado(trabajo, 'en_marcha'));
+      socket.recibir(mensajes.historial());
+      socket.recibir(mensajes.partidaTerminada(PARTIDA));
+      socket.recibir(mensajes.estado(trabajo, 'terminado', { resultado: { partidas: [PARTIDA] } }));
+    });
+    expect(screen.getByLabelText('Nombre del conjunto')).toBeInTheDocument();
+    expect(ocupado).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('guardar partidas', () => {
+  it('vuelve a pedir la lista de demostraciones del panel de entrenar', async () => {
+    // Regresión: lo guardado no salía para entrenar hasta pulsar «Actualizar lista».
+    const entrenamiento = { ...ENTRENAMIENTO, demostraciones: vi.fn(ENTRENAMIENTO.demostraciones) };
+    const { socket, trabajo } = await jugarUnaPartida('cartpole', entrenamiento);
+    act(() => {
+      socket.recibir(mensajes.estado(trabajo, 'terminado', { resultado: { partidas: [PARTIDA] } }));
+      socket.caer(1000);
+    });
+    const antes = entrenamiento.demostraciones.mock.calls.length;
+    expect(antes).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Nombre del conjunto'), { target: { value: 'mio' } });
+    await pulsar('Guardar en la biblioteca');
+    expect(screen.getByText(/Guardado «mio»/)).toBeInTheDocument();
+    expect(entrenamiento.demostraciones.mock.calls.length).toBe(antes + 1);
+    expect(entrenamiento.demostraciones).toHaveBeenLastCalledWith('cartpole');
+  });
+
+  it('descartar no vuelve a pedir la lista', async () => {
+    const entrenamiento = { ...ENTRENAMIENTO, demostraciones: vi.fn(ENTRENAMIENTO.demostraciones) };
+    const { socket, trabajo } = await jugarUnaPartida('cartpole', entrenamiento);
+    act(() => {
+      socket.recibir(mensajes.estado(trabajo, 'terminado', { resultado: { partidas: [PARTIDA] } }));
+      socket.caer(1000);
+    });
+    const antes = entrenamiento.demostraciones.mock.calls.length;
+    await pulsar('Descartar sesión');
+    expect(entrenamiento.demostraciones.mock.calls.length).toBe(antes);
+  });
+});
+
 describe('cambio de entorno', () => {
   it.each(CAMBIOS)('tras guardar, de %s a %s no queda nada del anterior', async (origen, destino) => {
     const { api, socket, vista, trabajo } = await jugarUnaPartida(origen);
@@ -56,7 +138,8 @@ describe('cambio de entorno', () => {
     fireEvent.change(screen.getByLabelText('Nombre del conjunto'), { target: { value: 'mio' } });
     await pulsar('Guardar en la biblioteca');
     expect(screen.getByText(/Guardado «mio»/)).toBeInTheDocument();
-    expect(screen.getByAltText(/última imagen/)).toBeInTheDocument();
+    // Al guardar, la imagen de la sesión ya se quita (contadores y vista a cero).
+    expect(screen.queryByAltText(/última imagen/)).toBeNull();
 
     vista.rerender(<Laboratorio entorno={destino} api={api} apiEntrenamiento={ENTRENAMIENTO} />);
     await act(async () => {});
@@ -120,7 +203,7 @@ describe('entrenar en los dos paneles', () => {
   };
   const panel = (titulo) => screen.getByRole('heading', { name: titulo }).closest('article');
 
-  it('el entorno sigue bloqueado mientras cualquiera de los dos entrena', async () => {
+  it('entrenar en cualquiera de los dos paneles no bloquea el entorno', async () => {
     const almacen = crearAlmacen();
     const entrenamiento = crearApiEntrenamientoSimulada({ almacen, dibujar: async () => new Blob(['x']) });
     const ocupado = vi.fn();
@@ -133,7 +216,8 @@ describe('entrenar en los dos paneles', () => {
     await clic(within(explorar).getByRole('button', { name: 'Entrenar experto' }));
     expect(within(explorar).getByRole('form', { name: 'Entrenar Experto (TRPO)' })).toBeInTheDocument();
     await clic(within(explorar).getByRole('button', { name: 'Entrenar Experto (TRPO)' }));
-    expect(ocupado).toHaveBeenLastCalledWith(true);
+    // Dentro del panel no se cambia de modo mientras entrena, pero el entorno sí se puede cambiar.
+    expect(within(explorar).getByRole('button', { name: 'Finalizar' })).toBeEnabled();
     for (const pestana of ['Jugar tú', 'Entrenar experto', 'Ver agente']) {
       expect(within(explorar).getByRole('button', { name: pestana })).toBeDisabled();
     }
@@ -146,11 +230,10 @@ describe('entrenar en los dos paneles', () => {
     await avanzar(INTERVALO_SIMULADO_MS * 3);
     expect(within(imitar).getByText(/Modelo guardado en la biblioteca: «GAIL · CartPole/)).toBeInTheDocument();
     expect(within(explorar).getByRole('button', { name: 'Finalizar' })).toBeEnabled();
-    expect(ocupado).toHaveBeenLastCalledWith(true);
 
     await clic(within(explorar).getByRole('button', { name: 'Finalizar' }));
     expect(within(explorar).getByText(/Modelo guardado en la biblioteca: «Experto · CartPole/)).toBeInTheDocument();
-    expect(ocupado).toHaveBeenLastCalledWith(false);
+    expect(ocupado).not.toHaveBeenCalledWith(true);
     expect(almacen.modelos.map((m) => m.metodo).sort()).toEqual(['experto', 'gail']);
   });
 });

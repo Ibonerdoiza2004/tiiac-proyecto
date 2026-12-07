@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { acumular, acumularTodo, clasificar, desdeResultado, partidasCompletas, resumir,
+import { acumular, acumularTodo, clasificar, desdeResultado, partidaEnPantalla, partidasCompletas, resumir,
   resumirModelo } from './estadisticas.js';
 
 describe('acumular', () => {
@@ -108,5 +108,34 @@ describe('resumir, partidasCompletas y clasificar', () => {
     expect(orden.slice(0, 2).sort()).toEqual(['b', 'd']);
     expect(orden.slice(2)).toEqual(['a', 'c', 'e']);
     expect(resumenes.map((r) => r.modelo)).toEqual(['c', 'a', 'b', 'e', 'd']);
+  });
+});
+
+describe('partidaEnPantalla', () => {
+  const modelos = ['a', 'b', 'c'];
+
+  it('es la primera partida que aún no tienen todos', () => {
+    // Recorre una comparación de 3 modelos y 2 partidas: los progresos de una partida
+    // llegan al acabar de enseñarla, y hasta que no llegan todos se sigue viendo.
+    let acumulado = {};
+    const vistas = [];
+    for (let partida = 0; partida < 2; partida += 1) {
+      for (const modelo of modelos) {
+        vistas.push(partidaEnPantalla(acumulado, modelos, 2));
+        acumulado = acumular(acumulado, { modelo, partida, retorno: 1 });
+      }
+    }
+    expect(vistas).toEqual([0, 0, 0, 1, 1, 1]);
+    expect(partidaEnPantalla(acumulado, modelos, 2)).toBeNull();
+  });
+
+  it('sin total no se acaba, y sin modelos no hay ninguna', () => {
+    expect(partidaEnPantalla({ a: { 0: 1 }, b: { 0: 1 }, c: { 0: 1 } }, modelos, undefined)).toBe(1);
+    expect(partidaEnPantalla({}, [], 3)).toBeNull();
+  });
+
+  it('con huecos (historial incompleto) cuenta la que le falta a alguno', () => {
+    expect(partidaEnPantalla({ a: { 0: 1, 1: 2 }, c: { 0: 3 } }, modelos, 5)).toBe(0);
+    expect(partidaEnPantalla({ a: { 0: 1, 1: 2 }, b: { 0: 1, 1: 2 }, c: { 0: 3 } }, modelos, 2)).toBe(1);
   });
 });

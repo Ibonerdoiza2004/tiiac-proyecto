@@ -34,6 +34,8 @@ const CREAR_SIN_RESPUESTA = 'El servidor no respondió al crear el entrenamiento
 const AUN_CONECTANDO = 'Todavía se está conectando con el servidor: vuelve a intentarlo en un momento.';
 const NO_EXISTE = 'El servidor ya no tiene este entrenamiento (quizá se reinició). Si se cortó, aparece en «Entrenamientos cortados».';
 const CANCELADO = 'Entrenamiento cancelado: no se ha guardado nada.';
+// Lo que pasó porque el usuario lo pidió o es pasajero: se muestra como aviso, no como error.
+const AVISOS = new Set([CANCELADO, AUN_CONECTANDO]);
 const FALLIDO = 'El entrenamiento falló. Lo entrenado hasta el último checkpoint aparece en «Entrenamientos cortados».';
 
 const mensajeDe = (error) => (error instanceof Error ? error.message : String(error));
@@ -64,7 +66,7 @@ const seriesDe = (progresos) => progresos.reduce(
  *
  * @param {import('../api/entrenamiento.js').ApiEntrenamiento} api
  * @returns {object} Estado (fase, trabajo, estado, pausado, pendiente, duracion, paso,
- *   series, imagen, vista, resultado, error) y acciones (iniciar, reanudarCortado, ver,
+ *   series, imagen, vista, resultado, error, aviso) y acciones (iniciar, reanudarCortado, ver,
  *   reconectar, pausar, reanudar, cancelar, cambiarVista, finalizar, nuevo).
  */
 export default function useEntrenamiento(api) {
@@ -294,6 +296,7 @@ export default function useEntrenamiento(api) {
 
   const estado = trabajo?.estado ?? null;
   return { fase, trabajo, estado, pausado: estado === ESTADOS_TRABAJO.PAUSADO, pendiente, duracion,
-    paso, series, imagen, vista, resultado, error,
+    paso, series, imagen, vista, resultado,
+    error: AVISOS.has(error) ? null : error, aviso: AVISOS.has(error) ? error : null,
     iniciar, reanudarCortado, ver, reconectar, pausar, reanudar, cancelar, cambiarVista, finalizar, nuevo };
 }

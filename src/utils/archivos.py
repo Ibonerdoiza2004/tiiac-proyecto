@@ -4,18 +4,57 @@ Lo usan todos los guardados del proyecto (experto, demostraciones, BC, GAIL y
 evaluación): comprueban antes de entrenar que la salida está libre y escriben
 en un temporal que solo se renombra al final, así que un fallo o un Ctrl+C no
 deja una carpeta ni un archivo incompletos.
+
+También ocultar_rutas, que quita las rutas del servidor de los mensajes que llegan
+al navegador.
 """
 
 from __future__ import annotations
 
 import fcntl
 import os
+import re
 import shutil
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+
+
+# Lo que sigue a una ruta dentro del nombre de otra: /app no está en /application, /app-2
+# ni /app.bak. Un punto final sí cierra la ruta (fin de frase).
+_SIGUE_EL_NOMBRE = r"(?![\w-]|\.\w)"
+
+
+def ocultar_rutas(texto: str, rutas: Mapping[str | Path, str]) -> str:
+    """Cambia en un texto las rutas del servidor por un nombre, como ``<biblioteca>``.
+
+    Para los mensajes que llegan al navegador: las rutas del servidor no salen de él.
+    Cada ruta se busca resuelta (sin enlaces ni partes relativas) y, si es absoluta,
+    también tal como se dio; va primero la más larga, así que una carpeta dentro de
+    otra se nombra por la más concreta. Solo cuenta la ruta entera: /app no se cambia
+    dentro de /application. Una relativa no se busca tal cual, porque sería una palabra
+    cualquiera del mensaje, y la raíz del sistema (/) se ignora.
+
+    Args:
+        texto: Mensaje.
+        rutas: Cada ruta con el nombre que la sustituye.
+
+    Returns:
+        El mensaje con las rutas cambiadas.
+    """
+    cambios: dict[str, str] = {}
+    for ruta, nombre in rutas.items():
+        ruta = Path(ruta)
+        formas = [ruta.resolve()] + ([ruta] if ruta.is_absolute() else [])
+        for forma in formas:
+            if len(forma.parts) > 1:
+                cambios.setdefault(str(forma), nombre)
+    for forma in sorted(cambios, key=len, reverse=True):
+        texto = re.sub(re.escape(forma) + _SIGUE_EL_NOMBRE,
+                       lambda _, nombre=cambios[forma]: nombre, texto)
+    return texto
 
 
 @contextmanager

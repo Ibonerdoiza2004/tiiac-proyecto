@@ -1,12 +1,13 @@
 import { useEffect, useId, useState } from 'react';
 
-import { ALEATORIO, TIPOS_MODELO } from '../api/comparar.js';
+import { ALEATORIO, TIPOS_MODELO, VELOCIDADES } from '../api/comparar.js';
 import { ESTADOS_TRABAJO } from '../api/trabajos.js';
 import useAlVolver from '../componentes/useAlVolver.js';
 import useCarga from '../componentes/useCarga.js';
 import { buscarEntorno } from '../entornos.js';
 import VistaEntorno from '../laboratorio/VistaEntorno.jsx';
-import { partidasCompletas, resumir } from './estadisticas.js';
+import { contar } from '../laboratorio/revision.js';
+import { partidaEnPantalla, partidasCompletas, resumir } from './estadisticas.js';
 import Resultados from './Resultados.jsx';
 import SelectorModelos from './SelectorModelos.jsx';
 import useComparacion, { FASES_COMPARACION } from './useComparacion.js';
@@ -39,6 +40,11 @@ export function leerPartidas(texto, maximo = null) {
   }
   const valor = Number(limpio);
   return /^\d+$/.test(limpio) && valor >= 1 && (maximo === null || valor <= maximo) ? valor : null;
+}
+
+/** Texto de un factor de velocidad: «×0,5», «×1», «×2». */
+export function textoVelocidad(factor) {
+  return `×${String(factor).replace('.', ',')}`;
 }
 
 /** Fecha corta de un trabajo (segundos desde 1970). */
@@ -133,6 +139,10 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
     [FASES_COMPARACION.DESCONECTADA]: 'Sin conexión', [FASES_COMPARACION.INEXISTENTE]: 'No existe' }[fase]
     ?? ETIQUETAS_ESTADO[estadoTrabajo] ?? 'Conectando…';
   const siguiendo = fase === FASES_COMPARACION.SIGUIENDO;
+  const enPantalla = siguiendo && !trabajo?.resultado
+    ? partidaEnPantalla(comp.acumulado, participantes, total) : null;
+  const textoPantalla = enPantalla === null ? undefined
+    : `Partida ${enPantalla + 1}${total ? ` de ${total}` : ''}`;
 
   return (
     <div className="comparar">
@@ -158,14 +168,10 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
           <label className="campo campo-corto" htmlFor={`${id}-partidas`}>
             <span>Partidas por modelo</span>
             <input id={`${id}-partidas`} type="number" inputMode="numeric" min="1" max={maximo ?? undefined}
-              placeholder="Las de la evaluación de la E1" value={partidas}
-              aria-invalid={intentado && Boolean(errorPartidas)} aria-describedby={`${id}-ayuda-partidas`}
+              placeholder="Las de la evaluación del experimento" value={partidas}
+              aria-invalid={intentado && Boolean(errorPartidas)}
               onChange={(e) => setPartidas(e.target.value)} />
           </label>
-          <p className="nota" id={`${id}-ayuda-partidas`}>
-            Vacío: las mismas partidas y semilla que la evaluación de la E1. Todos los modelos
-            juegan cada partida con la misma semilla.
-          </p>
           {intentado && errorPartidas ? <p className="error" role="alert">{errorPartidas}</p> : null}
 
           <label className="casilla" htmlFor={`${id}-vista`}>
@@ -180,7 +186,7 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
         <>
           <div className="progreso-cabecera">
             <span>
-              {participantes.length} participantes{total ? ` · ${total} partidas` : ''}
+              {contar(participantes.length, 'participante', 'participantes')}{total ? ` · ${contar(total, 'partida', 'partidas')}` : ''}
               {typeof argumentos?.semilla === 'number' ? ` · semilla ${argumentos.semilla}` : ''}
             </span>
             <span role="status">{etiqueta}</span>
@@ -203,7 +209,20 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
             </label>
           ) : null}
           {comp.vista && siguiendo ? (
-            <VistaEntorno imagen={comp.imagen} nombre={nombre} vacia="Esperando la primera imagen…" />
+            <>
+              {!trabajo?.resultado ? (
+                <div className="velocidades" role="radiogroup" aria-label="Velocidad de la vista">
+                  <span>Velocidad</span>
+                  {VELOCIDADES.map((factor) => (
+                    <button key={factor} type="button" role="radio" disabled={!enMarcha}
+                      aria-checked={comp.velocidad === factor}
+                      onClick={() => comp.cambiarVelocidad(factor)}>{textoVelocidad(factor)}</button>
+                  ))}
+                </div>
+              ) : null}
+              <VistaEntorno imagen={comp.imagen} nombre={nombre} vacia="Esperando la primera imagen…"
+                aviso={textoPantalla} etiqueta={null} />
+            </>
           ) : null}
 
           <Resultados resumenes={resumir(comp.acumulado, participantes)} nombre={nombreDe}
@@ -237,11 +256,12 @@ export default function PanelComparar({ entorno, api, alCambiarOcupado, visita =
         </>
       )}
       {comp.error ? <p className="error" role="alert">{comp.error}</p> : null}
+      {comp.aviso ? <p className="nota aviso" aria-live="polite">{comp.aviso}</p> : null}
 
       <div className="anteriores">
         <div className="anteriores-cabecera">
           <h3 id={`${id}-anteriores`}>Comparaciones anteriores de {nombre}</h3>
-          <button type="button" className="enlace" onClick={anteriores.recargar}>Actualizar</button>
+          <button type="button" className="actualizar" onClick={anteriores.recargar}>Actualizar</button>
         </div>
         {anteriores.error ? (
           <p className="error" role="alert">No se pudo cargar la lista ({anteriores.error}).</p>

@@ -1,11 +1,12 @@
 import { useId, useState } from 'react';
 
-import { formatearNumero, nombreMedida, ordenarMedidas, trazo } from './curvas.js';
+import { formatearNumero, medidasPrincipales, nombreMedida, ordenarMedidas, trazo } from './curvas.js';
 
 const TAMANO = { ancho: 600, alto: 160 };
 
 /**
- * Curva en directo de una medida del entrenamiento, con un desplegable para elegir cuál.
+ * Curva en directo de una medida del entrenamiento. Encima, una ficha con el último valor
+ * de cada medida principal, que al pulsarla la elige; el desplegable tiene todas.
  *
  * @param {object} props
  * @param {Record<string, [number, number][]>} props.series Puntos [paso, valor] por medida.
@@ -26,8 +27,21 @@ export default function Curvas({ series, unidad }) {
   const ultimo = puntos.at(-1)[1];
   const nombre = nombreMedida(medida);
 
+  const fichas = medidasPrincipales(medidas);
+
   return (
     <div className="curvas">
+      {fichas.length ? (
+        <div className="fichas" role="group" aria-label="Últimos valores">
+          {fichas.map((m) => (
+            <button key={m} type="button" className="ficha" aria-pressed={m === medida}
+              onClick={() => setElegida(m)}>
+              <span>{nombreMedida(m)}</span>
+              <strong>{formatearNumero(series[m].at(-1)[1])}</strong>
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="curvas-cabecera">
         {medidas.length > 1 ? (
           <label className="campo" htmlFor={`${id}-medida`}>Medida

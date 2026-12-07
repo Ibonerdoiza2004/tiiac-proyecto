@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { agregarProgreso, formatearNumero, nombreMedida, ordenarMedidas, trazo } from './curvas.js';
+import { agregarProgreso, formatearDuracion, formatearNumero, medidasPrincipales, nombreMedida, ordenarMedidas,
+  segundosTranscurridos, trazo } from './curvas.js';
 import { medidasDe } from './useEntrenamiento.js';
 
 describe('agregarProgreso', () => {
@@ -54,8 +55,8 @@ describe('trazo', () => {
 
 describe('textos', () => {
   it.each([
-    ['evaluacion/retorno_medio', 'Retorno de evaluación'], ['bc/val/perdida', 'Pérdida en validación'],
-    ['trpo/retorno_real_medio', 'Retorno medio al entrenar'],
+    ['evaluacion/retorno_medio', 'Puntuación de evaluación'], ['bc/val/perdida', 'Pérdida en validación'],
+    ['trpo/retorno_real_medio', 'Puntuación media al entrenar'],
     ['discriminador/aciertos', 'Discriminador · aciertos'], ['kl_media', 'Kl media'],
     ['constructor', 'Constructor'],
   ])('%s se llama «%s»', (medida, nombre) => {
@@ -87,5 +88,53 @@ describe('medidas de un progreso real', () => {
       'evaluacion/retorno_medio', 'trpo/partidas', 'evaluacion/retorno_desviacion', 'evaluacion/longitud_media']);
     expect(ordenarMedidas(['z', 'bc/val/perdida', 'a', 'bc/train/perdida'])).toEqual(['bc/train/perdida',
       'bc/val/perdida', 'z', 'a']);
+  });
+});
+
+describe('tiempo transcurrido', () => {
+  it.each([
+    [0, '0 s'], [0.9, '0 s'], [45, '45 s'], [59.99, '59 s'], [60, '1 min'], [65, '1 min 5 s'],
+    [3599, '59 min 59 s'], [3600, '1 h'], [3660, '1 h 1 min'], [3661, '1 h 1 min'], [7325, '2 h 2 min'],
+    [90000, '25 h'],
+  ])('%s s se escriben «%s»', (segundos, texto) => {
+    expect(formatearDuracion(segundos)).toBe(texto);
+  });
+
+  it.each([-1, NaN, Infinity, null, undefined, '5'])('%s no es una duración', (valor) => {
+    expect(formatearDuracion(valor)).toBe('—');
+  });
+
+  it('cuenta desde que arrancó hasta ahora o hasta que terminó', () => {
+    expect(segundosTranscurridos({ iniciado: 100, terminado: null }, 165)).toBe(65);
+    expect(segundosTranscurridos({ iniciado: 100, terminado: 130 }, 999)).toBe(30);
+    // Si el reloj del navegador va por detrás del servidor, no da negativo.
+    expect(segundosTranscurridos({ iniciado: 100, terminado: null }, 90)).toBe(0);
+  });
+
+  it.each([null, undefined, {}, { iniciado: null }, { iniciado: null, terminado: 5 }])(
+    'sin arrancar (%j) no hay tiempo', (trabajo) => {
+      expect(segundosTranscurridos(trabajo, 100)).toBeNull();
+    });
+});
+
+describe('medidas principales', () => {
+  it('solo las principales que han llegado, en su orden', () => {
+    expect(medidasPrincipales(['discriminador/acierto_agente', 'trpo/longitud_media',
+      'validacion/retorno_medio', 'trpo/recompensa_gail_media', 'otra/medida']))
+      .toEqual(['trpo/recompensa_gail_media', 'validacion/retorno_medio', 'discriminador/acierto_agente']);
+    expect(medidasPrincipales(['bc/val/acierto', 'bc/train/perdida', 'bc/val/perdida']))
+      .toEqual(['bc/train/perdida', 'bc/val/perdida', 'bc/val/acierto']);
+    expect(medidasPrincipales(['trpo/longitud_media', 'nueva'])).toEqual([]);
+    expect(medidasPrincipales([])).toEqual([]);
+  });
+
+  it('todas las principales tienen nombre legible', () => {
+    const todas = ['trpo/retorno_real_medio', 'trpo/recompensa_gail_media', 'evaluacion/retorno_medio',
+      'validacion/retorno_medio', 'discriminador/acierto_experto', 'discriminador/acierto_agente',
+      'bc/train/perdida', 'bc/val/perdida', 'bc/val/acierto'];
+    expect(medidasPrincipales([...todas].reverse())).toEqual(todas);
+    for (const medida of todas) {
+      expect(nombreMedida(medida)).not.toContain('/');
+    }
   });
 });

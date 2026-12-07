@@ -53,7 +53,7 @@ async function montar(api, entorno = 'cartpole') {
 async function comparar(api, { partidas = '3', vista = false } = {}) {
   const montado = await montar(api);
   fireEvent.click(casilla(/Experto congelado/));
-  fireEvent.click(casilla(/BC · 1 partidas/));
+  fireEvent.click(casilla(/BC · 1 partida/));
   fireEvent.change(campoPartidas(), { target: { value: partidas } });
   if (vista) {
     fireEvent.click(casilla(/Ver las partidas mientras compara/));
@@ -125,6 +125,12 @@ describe('PanelComparar con el simulado', () => {
       .toBeInTheDocument();
   });
 
+  it('con una partida lo dice en singular', async () => {
+    // Regresión: decía «1 partidas».
+    await comparar(simulada(), { partidas: '1' });
+    expect(screen.getByText(/participantes · 1 partida( · |$)/)).toBeInTheDocument();
+  });
+
   it('compara de principio a fin: progreso, tabla, partidas e historial', async () => {
     const api = simulada();
     const { ocupado } = await comparar(api);
@@ -135,14 +141,14 @@ describe('PanelComparar con el simulado', () => {
     await avanzar(INTERVALO);
     expect(screen.getByText(/^1 de 3 partidas/)).toBeInTheDocument();
     // Con una partida no hay desviación todavía.
-    expect(filas('Recompensa media por partida')[0][2]).not.toContain('±');
+    expect(filas('Puntuación media por partida')[0][2]).not.toContain('±');
 
     await avanzar(INTERVALO * 2);
     expect(estado()).toHaveTextContent('Terminada');
     expect(ocupado).toHaveBeenLastCalledWith(false);
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
-    const tabla = filas('Recompensa media por partida');
-    expect(tabla.map((f) => f[0])).toEqual(['Experto congelado · CartPole', 'BC · 1 partidas', 'Aleatorio']);
+    const tabla = filas('Puntuación media por partida');
+    expect(tabla.map((f) => f[0])).toEqual(['Experto congelado · CartPole', 'BC · 1 partida', 'Aleatorio']);
     expect(tabla.every((f) => f[1] === '3' && f[2].includes('±'))).toBe(true);
 
     const detalle = within(screen.getByText('Puntuación de cada partida').closest('details'));
@@ -162,11 +168,11 @@ describe('PanelComparar con el simulado', () => {
     const api = simulada();
     await comparar(api, { partidas: '2' });
     await avanzar(INTERVALO * 3);
-    const antes = filas('Recompensa media por partida');
+    const antes = filas('Puntuación media por partida');
     await pulsar(boton('Nueva comparación'));
     await pulsar(boton('Ver'));
     expect(estado()).toHaveTextContent('Terminada');
-    expect(filas('Recompensa media por partida')).toEqual(antes);
+    expect(filas('Puntuación media por partida')).toEqual(antes);
     expect(boton('Ver')).toBeDisabled();
   });
 
@@ -184,7 +190,7 @@ describe('PanelComparar con el simulado', () => {
     await pulsar(boton('Finalizar'));
     expect(estado()).toHaveTextContent('Terminada');
     expect(screen.getByText(/finalizada antes de tiempo/)).toBeInTheDocument();
-    expect(filas('Recompensa media por partida').every((f) => f[1] === '3')).toBe(true);
+    expect(filas('Puntuación media por partida').every((f) => f[1] === '3')).toBe(true);
     // Regresión: el final llegaba durante el envío y aun así se esperaba la confirmación.
     await avanzar(ESPERA_FIN_MS);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -205,7 +211,7 @@ describe('PanelComparar con el simulado', () => {
     await avanzar(INTERVALO);
     await pulsar(boton('Cancelar'));
     expect(estado()).toHaveTextContent('Cancelada');
-    expect(screen.getByRole('alert')).toHaveTextContent('Comparación cancelada.');
+    expect(document.querySelector('.aviso')).toHaveTextContent('Comparación cancelada.');
     expect(ocupado).toHaveBeenLastCalledWith(false);
   });
 
@@ -333,12 +339,12 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     await avanzar(0);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(ocupado).toHaveBeenLastCalledWith(true);
-    expect(filas('Recompensa media por partida')[0]).toEqual(['Experto congelado', '2', '400 ± 141', '300']);
+    expect(filas('Puntuación media por partida')[0]).toEqual(['Experto congelado', '2', '400 ± 141', '300']);
     // Lo que ya estaba en el historial no cuenta dos veces si llega también en directo.
     nuevo.recibir(progreso('exp', 1, 300));
     nuevo.recibir(progreso('aleatorio', 1, 40));
     await avanzar(0);
-    expect(filas('Recompensa media por partida').map((f) => f[1])).toEqual(['2', '2']);
+    expect(filas('Puntuación media por partida').map((f) => f[1])).toEqual(['2', '2']);
     expect(screen.getByText(/^2 de 2 partidas/)).toBeInTheDocument();
   });
 
@@ -355,7 +361,7 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     expect(estado()).toHaveTextContent('Terminada');
     expect(ocupado).toHaveBeenLastCalledWith(false);
     // El resultado guardado completa lo que no llegó por progreso.
-    expect(filas('Recompensa media por partida')).toEqual([['Experto congelado', '2', '490 ± 14,1', '480'],
+    expect(filas('Puntuación media por partida')).toEqual([['Experto congelado', '2', '490 ± 14,1', '480'],
       ['Aleatorio', '2', '15 ± 7,07', '10']]);
   });
 
@@ -443,7 +449,7 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     socket.recibir({ tipo: 'historial', progreso: [progreso('exp', 0, 500).medidas], eventos: [] });
     socket.caer(1000);
     await avanzar(0);
-    expect(filas('Recompensa media por partida').map((f) => f.slice(0, 2)))
+    expect(filas('Puntuación media por partida').map((f) => f.slice(0, 2)))
       .toEqual([['Experto congelado', '3'], ['Aleatorio', '3']]);
     expect(estado()).toHaveTextContent('Terminada');
   });
@@ -492,7 +498,7 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     await pulsar(boton('Iniciar comparación'));
     const socket = doble.sockets.at(-1);
     await pulsar(boton('Cancelar'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Todavía se está conectando');
+    expect(document.querySelector('.aviso')).toHaveTextContent('Todavía se está conectando');
     expect(ocupado).toHaveBeenLastCalledWith(true);
     expect(socket.enviados).toEqual([]);
     socket.abrir();
@@ -508,6 +514,16 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     await avanzar(0);
     expect(casilla('Ver las partidas')).toBeChecked();
     expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
+  });
+
+  it('al ver una terminada con vista no ofrece velocidad ni partida mientras llega su estado', async () => {
+    // Hasta que llega el estado, la fase es «siguiendo», pero ya se sabe que terminó.
+    const terminada = { ...ANTERIOR, estado: 'terminado', resultado: { partidas: 3, semilla: 9000, incompleta: false,
+      modelos: [{ id: 'exp', retornos: [500, 480, 460] }, { id: 'aleatorio', retornos: [20, 10, 30] }] } };
+    await verAnterior(terminada);
+    expect(screen.getByText('Esperando la primera imagen…')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByText(/^Partida \d/)).toBeNull();
   });
 
   it('una orden que no sale porque el socket ya está cerrado cuenta como desconexión', async () => {
@@ -551,6 +567,76 @@ describe('PanelComparar con el protocolo de trabajos', () => {
     socket.recibir(new Blob(['x'], { type: 'image/jpeg' }));
     await avanzar(0);
     expect(screen.getByRole('img')).toBeInTheDocument();
+  });
+
+  it('la vista dice qué partida enseña el mosaico', async () => {
+    // Todos juegan a la vez: la partida en pantalla es la primera aún sin completar, porque
+    // sus progresos llegan al acabar de enseñarla.
+    const { socket } = await enMarcha({ vista: true });
+    expect(screen.getByText('Partida 1 de 2')).toBeInTheDocument();
+    socket.recibir(progreso('exp', 0, 500));
+    await avanzar(0);
+    expect(screen.getByText('Partida 1 de 2')).toBeInTheDocument();
+    socket.recibir(progreso('aleatorio', 0, 20));
+    await avanzar(0);
+    expect(screen.getByText('Partida 2 de 2')).toBeInTheDocument();
+    socket.recibir(progreso('exp', 1, 500));
+    socket.recibir(progreso('aleatorio', 1, 15));
+    await avanzar(0);
+    expect(screen.queryByText(/^Partida \d/)).toBeNull();
+  });
+
+  it('la vista no pone su rótulo encima del mosaico, que ya nombra cada modelo', async () => {
+    const { socket } = await enMarcha({ vista: true });
+    socket.recibir(new Blob(['x'], { type: 'image/jpeg' }));
+    await avanzar(0);
+    expect(screen.getByRole('img')).toBeInTheDocument();
+    expect(screen.queryByText('Vista del entorno')).toBeNull();
+  });
+
+  it('cambia la velocidad del mosaico en marcha', async () => {
+    const { socket } = await enMarcha({ vista: true });
+    const grupo = screen.getByRole('radiogroup', { name: 'Velocidad de la vista' });
+    const opciones = within(grupo).getAllByRole('radio');
+    expect(opciones.map((o) => o.textContent)).toEqual(['×0,5', '×1', '×2']);
+    expect(within(grupo).getByRole('radio', { name: '×1' })).toBeChecked();
+    await pulsar(within(grupo).getByRole('radio', { name: '×2' }));
+    await pulsar(within(grupo).getByRole('radio', { name: '×0,5' }));
+    expect(socket.enviados).toEqual([{ tipo: 'velocidad', factor: 2 }, { tipo: 'velocidad', factor: 0.5 }]);
+    expect(within(grupo).getByRole('radio', { name: '×0,5' })).toBeChecked();
+    expect(within(grupo).getByRole('radio', { name: '×1' })).not.toBeChecked();
+  });
+
+  it('la velocidad solo se ve con la vista y no se cambia en pausa', async () => {
+    const { socket } = await enMarcha();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    fireEvent.click(casilla('Ver las partidas'));
+    await avanzar(0);
+    expect(screen.getByRole('radiogroup', { name: 'Velocidad de la vista' })).toBeInTheDocument();
+    socket.recibir({ tipo: 'estado', trabajo: { id: 'c1', estado: 'pausado', argumentos: {} } });
+    await avanzar(0);
+    for (const opcion of screen.getAllByRole('radio')) {
+      expect(opcion).toBeDisabled();
+    }
+  });
+
+  it('una comparación nueva empieza a ×1, como en el servidor', async () => {
+    const { socket, sockets } = await enMarcha({ vista: true });
+    await pulsar(screen.getByRole('radio', { name: '×2' }));
+    socket.recibir({ tipo: 'estado', trabajo: { id: 'c1', estado: 'terminado', argumentos: {},
+      resultado: { partidas: 0, semilla: 9000, incompleta: true, modelos: [] } } });
+    await avanzar(0);
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    await pulsar(boton('Nueva comparación'));
+    // El formulario conserva lo elegido (el experto y la vista).
+    expect(casilla(/Ver las partidas mientras compara/)).toBeChecked();
+    await pulsar(boton('Iniciar comparación'));
+    const otro = sockets.at(-1);
+    otro.abrir();
+    otro.recibir({ tipo: 'estado', trabajo: { id: 'c2', estado: 'en_marcha', argumentos: {} } });
+    await avanzar(0);
+    expect(otro).not.toBe(socket);
+    expect(screen.getByRole('radio', { name: '×1' })).toBeChecked();
   });
 
   it('un mensaje desconocido se avisa sin cortar la comparación', async () => {

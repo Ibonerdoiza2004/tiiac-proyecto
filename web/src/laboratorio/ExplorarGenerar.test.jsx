@@ -148,9 +148,11 @@ describe('Jugar tú', () => {
     expect(casillas).toHaveLength(2);
     expect(within(revision).queryAllByRole('spinbutton')).toHaveLength(0);
 
-    await usuario.click(within(revision).getByRole('button', { name: 'Guardar en la biblioteca' }));
-    expect(screen.getByText('Escribe un nombre para el conjunto.')).toBeInTheDocument();
-    expect(api.guardar).not.toHaveBeenCalled();
+    // Sin nombre, el de por defecto (antes salía un ejemplo fijo, «cartpole_humano_1», y vacío
+    // daba error).
+    const nombreConjunto = within(revision).getByRole('textbox', { name: 'Nombre del conjunto' });
+    expect(nombreConjunto).toHaveAttribute('placeholder',
+      expect.stringMatching(/^Por defecto: Partidas a mano · CartPole · \d\d\/\d\d \d\d:\d\d$/));
 
     await usuario.click(casillas[0]);
     await usuario.type(within(revision).getByRole('textbox', { name: 'Nombre del conjunto' }), 'mis partidas');
@@ -160,6 +162,12 @@ describe('Jugar tú', () => {
     expect(screen.getByText(/Guardado «mis partidas»: 1 partida y \d+ pares/)).toBeInTheDocument();
     expect(ocupado).toHaveBeenLastCalledWith(false);
     expect(boton('Iniciar sesión')).toBeEnabled();
+    // Regresión: los contadores y la imagen se quedaban con los de la sesión guardada.
+    expect(screen.getByText('Partida').nextElementSibling).toHaveTextContent(/^1$/);
+    expect(screen.getByText('Puntuación').nextElementSibling).toHaveTextContent(/^0$/);
+    expect(contador('Pares recogidos')).toBe(0);
+    expect(contador('Partidas terminadas')).toBe(0);
+    expect(screen.queryByRole('img', { name: /última imagen/ })).toBeNull();
   });
 
   it('cualquier tecla empieza la partida; en CartPole, sin tecla de control sigue parada', async () => {
@@ -237,7 +245,7 @@ describe('Jugar tú', () => {
     await avanzar(50);
     await usuario.click(boton('Finalizar'));
     await avanzar(0);
-    expect(screen.getByRole('alert')).toHaveTextContent('sin ninguna partida completa');
+    expect(document.querySelector('.aviso')).toHaveTextContent('sin ninguna partida completa');
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
     expect(boton('Iniciar sesión')).toBeEnabled();
   });
@@ -376,7 +384,7 @@ describe('Ver agente', () => {
     await montar('reacher', api);
     expect(boton('Jugar tú')).toBeDisabled();
     expect(boton('Ver agente')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('En Reacher solo se puede ver al experto y grabar partidas con él.'))
+    expect(screen.getByText('Reacher no se puede jugar a mano.'))
       .toBeInTheDocument();
     expect(screen.getByRole('spinbutton', { name: 'Partidas del experto' })).toHaveValue(30);
     expect(screen.getByRole('checkbox', { name: /Ver las partidas/ })).toBeChecked();
@@ -404,6 +412,12 @@ describe('Ver agente', () => {
     await avanzar(0);
     expect(api.descartar).toHaveBeenCalledOnce();
     expect(boton('Ver al experto')).toBeEnabled();
+    // Regresión: se quedaban «2 / 2», la puntuación y las partidas de la sesión descartada.
+    expect(screen.getByText('Partida').nextElementSibling).toHaveTextContent(/^1$/);
+    expect(screen.getByText('Puntuación').nextElementSibling).toHaveTextContent(/^0$/);
+    expect(contador('Pares recogidos')).toBe(0);
+    expect(contador('Partidas terminadas')).toBe(0);
+    expect(screen.queryByRole('img', { name: /última imagen/ })).toBeNull();
   });
 
   it('sin vista juega a toda velocidad, sin imágenes', async () => {
@@ -519,7 +533,7 @@ describe('protocolo de trabajos', () => {
   }
 
   function esperarLiberado(ocupado, texto, inicio = 'Iniciar sesión') {
-    expect(screen.getByRole('alert')).toHaveTextContent(texto);
+    expect(screen.getByText(texto, { exact: false })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Preparado');
     expect(boton(inicio)).toBeEnabled();
     expect(boton('Ver agente')).toBeEnabled();
@@ -600,15 +614,17 @@ describe('protocolo de trabajos', () => {
     });
   });
 
-  it.each([['cancelado', 'La sesión se canceló. Las partidas de esta sesión no se han guardado.'],
-    ['fallido', 'El entorno falló. Las partidas de esta sesión no se han guardado.']])(
-    'si termina %s lo dice', async (estado, texto) => {
+  // Cancelar lo pidió el usuario: es un aviso, no un error.
+  it.each([['cancelado', 'La sesión se canceló. Las partidas de esta sesión no se han guardado.', 'aviso'],
+    ['fallido', 'El entorno falló. Las partidas de esta sesión no se han guardado.', 'error']])(
+    'si termina %s lo dice', async (estado, texto, clase) => {
       const { socket, ocupado } = await enSesion();
       act(() => {
         socket.recibir(mensajes.estado(SESION, estado, { error: 'El entorno falló.' }));
         socket.caer(1000);
       });
       esperarLiberado(ocupado, texto);
+      expect(screen.getByText(texto)).toHaveClass(clase);
     },
   );
 
@@ -624,7 +640,7 @@ describe('protocolo de trabajos', () => {
     const { socket, ocupado } = await enSesion();
     socket.readyState = 0;
     await usuario.click(boton('Finalizar'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Todavía se está conectando');
+    expect(document.querySelector('.aviso')).toHaveTextContent('Todavía se está conectando');
     expect(ocupado).toHaveBeenLastCalledWith(true);
     expect(socket.enviados).toEqual([]);
     socket.readyState = 1;

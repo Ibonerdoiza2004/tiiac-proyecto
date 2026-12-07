@@ -4,11 +4,14 @@
  */
 
 import { LARGO_NOMBRE } from '../api/biblioteca.js';
-import { formatearNumero } from '../entrenamiento/curvas.js';
+import { formatearCifra, formatearNumero } from '../entrenamiento/curvas.js';
+
+// Aquí la usan la Biblioteca y el Laboratorio; vive con formatearNumero.
+export { formatearCifra };
 
 export const TIPOS = Object.freeze({ experto: 'Experto (TRPO)', gail: 'GAIL', bc: 'BC',
   demostraciones: 'Demostraciones', conjunto: 'Conjunto', subconjunto: 'Subconjunto' });
-export const ORIGENES = Object.freeze({ congelado: 'Congelado (E1)', entrega: 'Entrega de la E1',
+export const ORIGENES = Object.freeze({ congelado: 'Congelado (experimento)', entrega: 'Entrega del experimento',
   dashboard: 'Del dashboard' });
 export const FUENTES = Object.freeze({ experto: 'Experto', humano: 'Jugadas a mano', combinado: 'Combinadas' });
 export const SPLITS = Object.freeze({ train: 'Train', validacion: 'Validación' });
@@ -26,8 +29,8 @@ export const ETIQUETAS_DETALLES = Object.freeze({
   pasos: 'Pasos de entrenamiento',
   iteraciones: 'Iteraciones',
   epocas: 'Épocas',
-  mejor_retorno: 'Mejor retorno evaluado',
-  objetivo: 'Retorno objetivo',
+  mejor_retorno: 'Mejor puntuación evaluada',
+  objetivo: 'Puntuación objetivo',
   objetivo_alcanzado: 'Objetivo alcanzado',
   incompleto: 'Finalizado antes de tiempo',
   segundos: 'Duración del entrenamiento',
@@ -63,13 +66,6 @@ export function formatearFecha(iso) {
       minute: '2-digit' });
 }
 
-/** Un número: los enteros con separador de miles, los demás con 3 cifras significativas. */
-export function formatearCifra(valor) {
-  if (typeof valor !== 'number' || !Number.isFinite(valor)) {
-    return '—';
-  }
-  return Number.isInteger(valor) ? valor.toLocaleString('es-ES') : formatearNumero(valor);
-}
 
 /** El valor de un detalle como texto, según su clave. */
 export function valorDetalle(clave, valor) {
@@ -140,7 +136,7 @@ export function resumenEleccion(partidas, elegidas) {
 /** Órdenes de la tabla de partidas. */
 export const ORDENES = Object.freeze({
   id: { etiqueta: 'Por número', comparar: (a, b) => a.id_episodio - b.id_episodio },
-  retorno: { etiqueta: 'Por retorno, de mayor a menor', comparar: (a, b) => b.retorno - a.retorno
+  retorno: { etiqueta: 'Por puntuación, de mayor a menor', comparar: (a, b) => b.retorno - a.retorno
     || a.id_episodio - b.id_episodio },
   train: { etiqueta: 'Orden de train (las N primeras entrenan con N)', comparar: (a, b) =>
     (a.orden_train ?? Infinity) - (b.orden_train ?? Infinity) || a.id_episodio - b.id_episodio },

@@ -270,30 +270,39 @@ h2 {
   overflow: hidden;
 }
 
+/* En Comparar la vista no ocupa toda la página: como mucho el ancho de las imágenes de
+   MuJoCo (720 px, configs/dashboard.yaml), parecido al de la vista del Laboratorio, y centrada. */
+.comparar .escena {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
 .escena img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
+/* Etiquetas discretas sobre la imagen, sin borde para tapar lo menos posible; el fondo
+   translúcido, como el del aviso de abajo, las deja leer también sobre una imagen clara. */
 .escena-etiqueta,
 .escena-estado {
   position: absolute;
-  top: 10px;
+  top: 8px;
+  padding: 2px 6px;
   font-size: 11px;
   color: var(--apagado);
+  background: rgba(0, 0, 0, 0.6);
 }
 
 .escena-etiqueta {
-  left: 12px;
+  left: 8px;
 }
 
 .escena-estado {
-  right: 10px;
-  padding: 3px 7px;
+  right: 8px;
   color: var(--tinta);
-  background: var(--superficie);
-  border: 1px solid var(--linea);
 }
 
 .escena-vacia,
@@ -464,6 +473,127 @@ button:not(:disabled):hover {
   margin: 0;
 }
 
+/* Controles de cada tipo de ajuste (controlDe en entrenamiento/ajustes.js). */
+.ajuste-control {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.ajuste-control input[type='text'] {
+  flex: 1 1 6em;
+  min-width: 0;
+}
+
+.ajuste-control button,
+.capa button,
+.capa-nueva {
+  flex: none;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.ajuste-control input[type='range'] {
+  flex: 2 1 8em;
+  min-width: 0;
+  accent-color: var(--tinta);
+}
+
+.interruptor {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.interruptor input {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 18px;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+  background: var(--activo);
+  border: 1px solid var(--borde-activo);
+  border-radius: 9px;
+}
+
+.interruptor input::before {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  content: '';
+  background: var(--apagado);
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+
+.interruptor input:checked {
+  background: var(--tinta);
+  border-color: var(--tinta);
+}
+
+.interruptor input:checked::before {
+  background: var(--fondo);
+  transform: translateX(16px);
+}
+
+.interruptor input:focus-visible,
+.opcion input:focus-visible + span {
+  outline: 2px solid var(--tinta);
+  outline-offset: 2px;
+}
+
+.opciones,
+.capas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.opcion {
+  position: relative;
+  cursor: pointer;
+}
+
+.opcion input {
+  position: absolute;
+  opacity: 0;
+}
+
+.opcion span {
+  display: inline-block;
+  padding: 4px 10px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--linea);
+}
+
+.opcion input:checked + span {
+  color: var(--fondo);
+  background: var(--tinta);
+  border-color: var(--tinta);
+}
+
+.capa {
+  display: inline-flex;
+  border: 1px solid var(--linea);
+}
+
+.capa input[type='text'] {
+  width: 4.5em;
+  padding: 4px 6px;
+  border: 0;
+}
+
+.capa button {
+  border: 0;
+  border-left: 1px solid var(--linea);
+}
+
 .ajuste-cambiado {
   background: #1b1b1b;
   border-left: 2px solid var(--tinta);
@@ -474,7 +604,6 @@ button:not(:disabled):hover {
   color: var(--apagado);
 }
 
-.ajuste-casilla,
 .casilla {
   display: flex;
   gap: 8px;
@@ -504,9 +633,36 @@ button:not(:disabled):hover {
 }
 
 .ajustes-pie button,
-.datos-pie button {
+.datos-pie button,
+.actualizar {
   padding: 5px 10px;
   font-size: 12px;
+}
+
+/* Velocidad del mosaico de Comparar: ×0,5, ×1 y ×2, la elegida resaltada. */
+.velocidades {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.velocidades button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.velocidades button[aria-checked='true'] {
+  color: #fff;
+  font-weight: 600;
+  background: var(--activo);
+}
+
+/* «Actualizar» de las listas: el mismo botón pequeño en Entrenar, Comparar y Biblioteca. */
+.actualizar {
+  justify-self: start;
+  align-self: start;
 }
 
 .datos {
@@ -558,6 +714,34 @@ button:not(:disabled):hover {
   padding: 10px 12px;
   background: var(--superficie);
   border: 1px solid var(--linea);
+}
+
+.fichas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ficha {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 11px;
+  color: var(--apagado);
+  background: #000;
+  border: 1px solid var(--linea);
+}
+
+.ficha strong {
+  font-size: 16px;
+  color: var(--tinta);
+}
+
+.ficha[aria-pressed='true'] {
+  color: var(--tinta);
+  border-color: var(--tinta);
 }
 
 .curvas svg {
@@ -666,10 +850,9 @@ button:not(:disabled):hover {
   font-size: 12px;
 }
 
+/* Los nombres largos («Experto congelado · …») ocupan las líneas que hagan falta. */
 .barra-fila > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .barra-pista {
@@ -944,7 +1127,8 @@ button:not(:disabled):hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .barra div {
+  .barra div,
+  .interruptor input::before {
     transition: none;
   }
 }
@@ -1012,4 +1196,8 @@ button:not(:disabled):hover {
   select {
     font-size: 16px;
   }
+}
+
+.cortados > .enlace {
+  margin-top: 6px;
 }

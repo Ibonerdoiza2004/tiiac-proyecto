@@ -103,6 +103,21 @@ def nombre_modelo(peticion: EntrenamientoCrear, gym: str) -> str:
                                                                                gym)
 
 
+def argumentos_vista(dashboard: dict[str, Any], entorno: str) -> dict[str, Any]:
+    """Argumentos de la vista de un trabajador (calidad_jpeg e imagen).
+
+    Args:
+        dashboard: Contenido de configs/dashboard.yaml (cargar_dashboard).
+        entorno: Clave del entorno.
+
+    Returns:
+        ``{"calidad_jpeg", "imagen"}``: la calidad de vista.calidad_jpeg y el tamaño y la
+        cámara de vista.imagen de ese entorno, o None si no tiene (los de Gymnasium).
+    """
+    return {"calidad_jpeg": dashboard["vista"]["calidad_jpeg"],
+            "imagen": dashboard["vista"]["imagen"].get(entorno)}
+
+
 def config_wandb(peticion: EntrenamientoCrear, dashboard: dict[str, Any]) -> dict[str, Any]:
     """Cómo registra en W&B un entrenamiento: si lo hace y en qué grupo.
 
@@ -344,7 +359,7 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
             fps=fps_entorno(cfg["entorno"]["id"])).model_dump(mode="json")
         carpeta = nuevo_id_sesion()
         argumentos = {"ruta_config": str(ruta_config), "biblioteca": str(biblioteca.raiz),
-                      "calidad_jpeg": dashboard["vista"]["calidad_jpeg"],
+                      **argumentos_vista(dashboard, entorno.value),
                       "entorno": entorno.value, "modo": peticion.modo, "partidas": partidas,
                       "experto": experto, "semilla": semilla, "vista": peticion.vista,
                       "sesion": carpeta,
@@ -453,10 +468,11 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                             publicos=publicos_entrenamiento(metodo, argumentos, id_en_curso),
                             al_cancelar=borrar_si_no_se_usa)
 
-    def rutas_servidor() -> dict[str, Any]:
-        """Los argumentos del trabajador que dependen del servidor, no del entrenamiento."""
+    def rutas_servidor(entorno: str) -> dict[str, Any]:
+        """Los argumentos del trabajador que dependen del servidor, no del entrenamiento:
+        rutas y vista (calidad, tamaño y cámara de ese entorno en configs/dashboard.yaml)."""
         return {"ruta_config": str(ruta_config), "biblioteca": str(biblioteca.raiz),
-                "calidad_jpeg": dashboard["vista"]["calidad_jpeg"]}
+                **argumentos_vista(dashboard, entorno)}
 
     def carpetas_activas() -> set[str]:
         """Carpetas de los entrenamientos que están en la cola, en marcha o pausados."""
@@ -500,7 +516,7 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
         # nombre, la semilla y la cantidad ya resueltos, los que ve el navegador, y la
         # huella de la configuración validada: si configs/ cambia mientras espera en la
         # cola, el trabajador no entrena con la nueva sin validar.
-        argumentos = {**rutas_servidor(), "entorno": peticion.entorno.value,
+        argumentos = {**rutas_servidor(peticion.entorno.value), "entorno": peticion.entorno.value,
                       "nombre": nombre_modelo(peticion, cfg["entorno"]["id"]),
                       "ajustes": peticion.ajustes, "semilla": semilla, "vista": peticion.vista,
                       "wandb": config_wandb(peticion, dashboard),
@@ -578,7 +594,7 @@ def crear_router_laboratorio(ruta_config: Path, dashboard: dict[str, Any],
                                          publicos["ajustes"], publicos["datos"],
                                          publicos["cantidad"], activo)
         # La huella, la de la configuración de ahora, que es la que se ha comprobado.
-        nuevos = {**argumentos, **rutas_servidor(), "vista": vista,
+        nuevos = {**argumentos, **rutas_servidor(publicos["entorno"]), "vista": vista,
                   "wandb": {"activo": activo, "grupo": grupo},
                   "huella_config": huella_configuracion(cfg), "checkpoint": str(carpeta)}
         escribir_argumentos(carpeta, metodo, nuevos)

@@ -1072,3 +1072,45 @@ def test_solo_ultimo_progreso_no_valido(crear_gestor, valor) -> None:
         gestor.crear("sesion", "tareas_app:sumar", {"numeros": [1]},
                      solo_ultimo_progreso=valor)
     assert gestor.listar() == []
+
+
+def test_el_error_de_un_trabajo_no_lleva_las_rutas_ocultas(crear_gestor, tmp_path, capfd):
+    gestor = crear_gestor(1)
+    # Sin rutas que ocultar, el error es el de la tarea.
+    mensaje = f"no existe {tmp_path}/biblioteca/x"
+    sin = gestor.crear("entrenamiento", "tareas_app:fallar", {"mensaje": mensaje})["id"]
+    assert gestor.esperar(sin, LIMITE)["error"] == f"ValueError({mensaje!r})"
+    rutas = {tmp_path / "biblioteca": "<biblioteca>", tmp_path: "<proyecto>"}
+    gestor.ocultar_en_errores(rutas)
+    rutas.clear()  # se copian: cambiarlas después no cuenta
+    con = gestor.crear("entrenamiento", "tareas_app:fallar",
+                       {"mensaje": f"no existe {tmp_path}/biblioteca/x ni {tmp_path}/y"})
+    assert gestor.esperar(con["id"], LIMITE)["error"] == \
+        "ValueError('no existe <biblioteca>/x ni <proyecto>/y')"
+    # Entero, con el id y el tipo, en el registro del servidor.
+    registro = capfd.readouterr().err
+    assert f"trabajo {con['id']} (entrenamiento) fallido: " in registro
+    assert f"no existe {tmp_path}/biblioteca/x ni {tmp_path}/y" in registro
+
+
+def test_el_error_de_un_trabajo_que_no_arranca_tampoco(crear_gestor, tmp_path, monkeypatch,
+                                                      capfd):
+    gestor = crear_gestor(1)
+    gestor.ocultar_en_errores({tmp_path: "<proyecto>"})
+
+    def arrancar(trabajo):
+        raise OSError(f"no se pudo abrir {tmp_path}/tubo")
+
+    monkeypatch.setattr(gestor, "_arrancar", arrancar)
+    roto = gestor.crear("entrenamiento", "tareas_app:sumar", {"numeros": [1]})
+    assert roto["error"] == "No se pudo arrancar el proceso: OSError('no se pudo abrir " \
+        "<proyecto>/tubo')"
+    assert f"{tmp_path}/tubo" in capfd.readouterr().err
+
+
+def test_un_trabajo_que_muere_sin_resultado_queda_en_el_registro(crear_gestor, capfd):
+    gestor = crear_gestor(1)
+    muere = gestor.crear("entrenamiento", "tareas_app:morir")["id"]
+    assert "terminó sin resultado" in gestor.esperar(muere, LIMITE)["error"]
+    assert f"trabajo {muere} (entrenamiento) fallido: El proceso terminó sin resultado" in \
+        capfd.readouterr().err

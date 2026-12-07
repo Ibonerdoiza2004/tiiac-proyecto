@@ -53,7 +53,8 @@ export default function App({ vistaInicial = VISTA_INICIAL, entornoInicial = ENT
       comparar: apiComparar ?? porDefecto.comparar,
       biblioteca: apiBiblioteca ?? porDefecto.biblioteca };
   });
-  // Cada pestaña avisa por separado: si una se libera, las demás siguen bloqueando.
+  // Solo bloquea una sesión de juego abierta (cerrar su conexión la descarta); cada pestaña
+  // avisa por separado, así que si una se libera, las demás siguen bloqueando.
   const [ocupadas, setOcupadas] = useState({});
   const ocupado = Object.values(ocupadas).some(Boolean);
   const [avisos] = useState(() => Object.fromEntries(VISTAS.map(({ id }) => [id,

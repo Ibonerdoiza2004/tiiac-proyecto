@@ -35,7 +35,7 @@ export default function TablaPartidas({ partidas, elegidas, alCambiar, bloqueada
               {elegir ? <th scope="col"><span className="solo-lectores">Elegir</span></th> : null}
               <th scope="col">Partida</th>
               <th scope="col">Pasos</th>
-              <th scope="col">Retorno</th>
+              <th scope="col">Puntuación</th>
               <th scope="col">Reparto</th>
             </tr>
           </thead>

@@ -19,7 +19,7 @@ test('ver los modelos del entorno y el detalle de uno', async ({ page }) => {
   await biblioteca.getByRole('button', { name: 'BC · 10 partidas' }).click();
   await expect(biblioteca.getByRole('heading', { name: 'BC · 10 partidas' })).toBeVisible();
   await expect(biblioteca.locator('.ficha')).toContainText('Partidas de entrenamiento10');
-  await expect(biblioteca.locator('.ficha')).toContainText('OrigenEntrega de la E1');
+  await expect(biblioteca.locator('.ficha')).toContainText('OrigenEntrega del experimento');
 });
 
 test('crear un subconjunto y entrenar con él en el Laboratorio', async ({ page }) => {

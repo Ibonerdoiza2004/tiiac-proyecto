@@ -271,8 +271,9 @@ export function crearApiEntrenamientoSimulada({ almacen = crearAlmacen(), dibuja
       entorno))),
 
     cortados(entorno) {
+      // Como el real: el último que se actualizó, primero.
       return Promise.resolve(copia((almacen.cortados ?? []).filter((c) => !c.argumentos
-        || c.argumentos.entorno === entorno || !entorno)));
+        || c.argumentos.entorno === entorno || !entorno).sort((a, b) => b.actualizado - a.actualizado)));
     },
 
     reanudar(id, { vista, wandb, grupo } = {}) {

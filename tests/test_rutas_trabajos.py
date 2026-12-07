@@ -23,8 +23,9 @@ from starlette.websockets import WebSocketDisconnect
 from src.app.api import crear_app
 from src.app.rutas_trabajos import CIERRE_NO_EXISTE, ColaEnvio, a_json_finito
 from src.app.trabajos import GestorTrabajos, SinHueco
+from test_rutas_laboratorio import configs_con_biblioteca
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.yaml"
+RAIZ = Path(__file__).resolve().parents[1]
 LIMITE = 30.0
 
 
@@ -48,10 +49,10 @@ def _sin_hueco() -> None:
 
 
 @pytest.fixture
-def app_y_gestor() -> Iterator[tuple[TestClient, GestorTrabajos]]:
+def app_y_gestor(tmp_path: Path) -> Iterator[tuple[TestClient, GestorTrabajos]]:
     """Aplicación con un gestor de dos procesos; al salir se apaga y lo cierra."""
     gestor = GestorTrabajos(2)
-    app = crear_app(CONFIG, gestor)
+    app = crear_app(configs_con_biblioteca(tmp_path), gestor)
     # Delante de las demás rutas: si existe web/dist, la raíz atiende todo lo que quede
     # detrás, también esta ruta de prueba.
     app.router.routes.insert(0, APIRoute("/api/prueba-sin-hueco", _sin_hueco))
@@ -210,9 +211,9 @@ def test_los_numeros_no_finitos_salen_como_null_por_http(app_y_gestor) -> None:
     assert respuesta.json()["resultado"] == {"perdida": None}
 
 
-def test_apagar_la_api_cancela_los_trabajos() -> None:
+def test_apagar_la_api_cancela_los_trabajos(tmp_path: Path) -> None:
     gestor = GestorTrabajos(1)
-    with TestClient(crear_app(CONFIG, gestor)):
+    with TestClient(crear_app(configs_con_biblioteca(tmp_path), gestor)):
         trabajo = contar(gestor)
         proceso = gestor._trabajos[trabajo].proceso.pid
     assert gestor.obtener(trabajo)["estado"] == "cancelado"
@@ -574,8 +575,27 @@ def test_una_sesion_acepta_acciones_y_un_entrenamiento_no(app_y_gestor) -> None:
         {"tipo": "finalizar"}]
 
 
+def test_una_comparacion_acepta_la_velocidad_y_un_entrenamiento_no(app_y_gestor) -> None:
+    cliente, gestor = app_y_gestor
+    trabajo = gestor.crear("comparacion", "tareas_app:contar_hasta_orden")["id"]
+    esperar_hasta(lambda: len(gestor.historial(trabajo)) >= 3)
+    with cliente.websocket_connect(f"/api/trabajos/{trabajo}") as ws:
+        leer(ws), leer(ws)
+        ws.send_json({"tipo": "velocidad", "factor": 2})
+        ws.send_json({"tipo": "velocidad", "factor": 3})  # no es una de las admitidas
+        error = leer_hasta(ws, lambda m: m["tipo"] == "error")[-1]
+        assert "tiene que ser uno de 0.5, 1, 2" in error["mensaje"]
+        ws.send_json({"tipo": "velocidad", "factor": 0.5})
+        ws.send_json({"tipo": "finalizar"})
+        resto, _ = leer_hasta_cierre(ws)
+    assert resto[-1]["trabajo"]["resultado"]["ordenes"] == [
+        {"tipo": "velocidad", "factor": 2.0}, {"tipo": "velocidad", "factor": 0.5},
+        {"tipo": "finalizar"}]
+
+
 @pytest.mark.parametrize("orden, mensaje", [
     ({"tipo": "accion", "accion": 1}, "no válida para un trabajo de tipo entrenamiento"),
+    ({"tipo": "velocidad", "factor": 1}, "no válida para un trabajo de tipo entrenamiento"),
     ({"tipo": "vista"}, "activa"),
     ({"tipo": "vista", "activa": "si"}, "activa"),
 ])
@@ -603,3 +623,23 @@ def test_el_websocket_manda_los_argumentos_publicos(app_y_gestor) -> None:
         estado = ws.receive_json()
     assert estado["tipo"] == "estado"
     assert estado["trabajo"]["argumentos"] == {"partidas": 2}
+
+
+def test_el_error_de_un_trabajo_no_lleva_rutas_del_servidor(app_y_gestor, capfd) -> None:
+    # Regresión: el error era el repr de la excepción de la tarea, con las rutas
+    # absolutas del servidor (por ejemplo, la carpeta .en_curso de la biblioteca).
+    cliente, gestor = app_y_gestor
+    raiz = RAIZ
+    biblioteca = cliente.app.state.biblioteca.raiz
+    configs = biblioteca.parent / "configs"  # configs_con_biblioteca las pone juntas
+    mensaje = (f"en {biblioteca}/.en_curso/abc, {configs / 'default.yaml'}, "
+               f"{raiz}/src/a.py y {raiz}x/otra")
+    trabajo = gestor.crear("entrenamiento", "tareas_app:fallar", {"mensaje": mensaje})
+    gestor.esperar(trabajo["id"], LIMITE)
+    esperado = ("ValueError('en <biblioteca>/.en_curso/abc, <configs>/default.yaml, "
+                f"<proyecto>/src/a.py y {raiz}x/otra')")
+    assert cliente.get(f"/api/trabajos/{trabajo['id']}").json()["error"] == esperado
+    with cliente.websocket_connect(f"/api/trabajos/{trabajo['id']}") as ws:
+        assert leer(ws)["trabajo"]["error"] == esperado
+    # El texto completo, con las rutas, se queda en el registro del servidor.
+    assert mensaje in capfd.readouterr().err

@@ -31,6 +31,8 @@ services:
     # van en UTC). Otra zona: exportar TZ antes de docker compose up.
     environment:
       TZ: ${TZ:-Europe/Madrid}
+    # /app/biblioteca es la ruta dentro del contenedor (Docker exige rutas absolutas en
+    # los volúmenes): la carpeta biblioteca/ de aplicativo.biblioteca, relativa a /app.
     volumes:
       - biblioteca:/app/biblioteca
     # Un proceso init reenvía las señales a la API (docker stop la apaga ordenadamente,

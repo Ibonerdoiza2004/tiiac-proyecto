@@ -16,6 +16,7 @@
 
 import { CIERRE_NO_EXISTE, ESTADOS_FINALES, ESTADOS_TRABAJO } from '../api/trabajos.js';
 import { ESTADOS_CONEXION } from '../api/websocket.js';
+import { VELOCIDADES } from '../api/comparar.js';
 
 /** Cierre normal de un WebSocket. */
 export const CIERRE_NORMAL = 1000;
@@ -24,7 +25,7 @@ export const CIERRE_NORMAL = 1000;
 export const ORDENES_POR_TIPO = Object.freeze({
   sesion: Object.freeze(['accion', 'empezar', 'finalizar']),
   entrenamiento: Object.freeze(['vista', 'finalizar']),
-  comparacion: Object.freeze(['vista', 'finalizar']),
+  comparacion: Object.freeze(['vista', 'velocidad', 'finalizar']),
 });
 
 /**
@@ -217,6 +218,12 @@ export function crearServidorTrabajosSimulado({ intervalo = 200, reloj = () => D
           if (!validas.includes(orden?.tipo)) {
             callbacks.alError?.(new Error(`Orden «${orden?.tipo}» no válida para un trabajo de tipo `
               + `${t.datos.tipo}; valen: pausar, reanudar, cancelar, ${validas.join(', ')}`));
+            return;
+          }
+          // Como la API real, una velocidad que no es de VELOCIDADES no llega al trabajo.
+          if (orden.tipo === 'velocidad' && !VELOCIDADES.includes(orden.factor)) {
+            callbacks.alError?.(new Error(`Orden «velocidad» no válida: factor: Value error, tiene `
+              + `que ser uno de ${VELOCIDADES.join(', ')}`));
             return;
           }
           // Como la API real: finalizar en pausa reanuda para poder terminar.

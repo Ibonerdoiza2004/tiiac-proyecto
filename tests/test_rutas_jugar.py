@@ -204,7 +204,8 @@ def test_a_mano_lo_que_recibe_el_trabajador_y_lo_que_ve_el_navegador(
     argumentos = llamada["argumentos"]
     assert argumentos == {
         "ruta_config": argumentos["ruta_config"], "biblioteca": str(raiz),
-        "calidad_jpeg": DASHBOARD["vista"]["calidad_jpeg"], "entorno": entorno,
+        "calidad_jpeg": DASHBOARD["vista"]["calidad_jpeg"],
+        "imagen": DASHBOARD["vista"]["imagen"].get(entorno), "entorno": entorno,
         "modo": "manual", "partidas": None, "experto": None,
         "semilla": cfg["demostraciones"]["semilla"], "vista": True,
         "sesion": argumentos["sesion"], "accion_sin_tecla": sin_tecla}
@@ -246,6 +247,17 @@ def test_con_el_experto_no_hay_accion_sin_tecla(cliente, raiz, encolados) -> Non
     assert respuesta.status_code == 201, respuesta.json()
     argumentos = encolados[0]["argumentos"]
     assert argumentos["accion_sin_tecla"] is None
+    assert comprobar_argumentos_sesion(argumentos) == argumentos
+
+
+def test_ver_al_experto_de_mujoco_lleva_su_imagen(cliente, raiz, encolados) -> None:
+    """La sesión recibe el tamaño y la cámara de vista.imagen de su entorno."""
+    elemento(raiz, "experto", "reacher", origen="congelado")
+    respuesta = cliente.post("/api/sesiones", json={"entorno": "reacher", "modo": "experto"})
+    assert respuesta.status_code == 201, respuesta.json()
+    argumentos = encolados[0]["argumentos"]
+    assert argumentos["imagen"] == DASHBOARD["vista"]["imagen"]["reacher"]
+    assert argumentos["calidad_jpeg"] == DASHBOARD["vista"]["calidad_jpeg"]
     assert comprobar_argumentos_sesion(argumentos) == argumentos
 
 

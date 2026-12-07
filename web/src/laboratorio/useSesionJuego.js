@@ -32,6 +32,9 @@ const FIN_SIN_RESPUESTA = `El servidor no respondió al finalizar. ${NO_GUARDADA
 const AUN_CONECTANDO = 'Todavía se está conectando con el servidor: vuelve a intentarlo en un momento.';
 const OCUPADO = 'El servidor está ocupado con otros trabajos: prueba en un rato.';
 const SIN_PARTIDAS = 'La sesión terminó sin ninguna partida completa: no hay nada que guardar.';
+const CANCELADA = `La sesión se canceló. ${NO_GUARDADAS}`;
+// Lo que pasó porque el usuario lo pidió o es pasajero: se muestra como aviso, no como error.
+const AVISOS = new Set([SIN_PARTIDAS, CANCELADA, AUN_CONECTANDO]);
 
 /** Estado antes del primer progreso. */
 export const ESTADO_INICIAL = Object.freeze({ partida: 1, paso: 0, retorno: 0, esperando: false });
@@ -57,7 +60,7 @@ const conPartida = (partidas, partida) => (partida && !partidas.some((p) => p.in
  *
  * @param {import('../api/laboratorio.js').ApiLaboratorio} api
  * @returns {object} Estado de la sesión (fase, sesion, estado, imagen, partidas,
- *   terminadas, error, guardado) y acciones (iniciar, enviarAccion, empezar, finalizar,
+ *   terminadas, error, aviso, guardado) y acciones (iniciar, enviarAccion, empezar, finalizar,
  *   guardar y descartar).
  */
 export default function useSesionJuego(api) {
@@ -132,7 +135,7 @@ export default function useSesionJuego(api) {
       setError(todas.length ? null : SIN_PARTIDAS);
     } else {
       setFase(FASES.INACTIVA);
-      setError(trabajo.estado === ESTADOS_TRABAJO.CANCELADO ? `La sesión se canceló. ${NO_GUARDADAS}`
+      setError(trabajo.estado === ESTADOS_TRABAJO.CANCELADO ? CANCELADA
         : `${trabajo.error ? `${sinPunto(trabajo.error)}. ` : 'La sesión falló. '}${NO_GUARDADAS}`);
     }
   }, []);
@@ -231,12 +234,24 @@ export default function useSesionJuego(api) {
     esperaFin.current = setTimeout(() => abandonar(FIN_SIN_RESPUESTA), ESPERA_FIN_MS);
   }, [abandonar, ordenar]);
 
+  // Tras guardar o descartar, la sesión ya no existe: los contadores y la vista vuelven a
+  // como estaban antes de empezarla.
+  const limpiar = useCallback(() => {
+    setSesion(null);
+    setEstado(ESTADO_INICIAL);
+    setImagen(null);
+    setTerminadas([]);
+    setPartidas([]);
+    ultimo.current = null;
+  }, []);
+
   const guardar = useCallback(async (nombre, indices) => {
     setFase(FASES.GUARDANDO);
     setError(null);
     try {
       const resultado = await api.guardar(sesion.id, { nombre: nombre.trim(), partidas: indices });
       if (montado.current) {
+        limpiar();
         setGuardado(resultado);
         setFase(FASES.GUARDADA);
       }
@@ -246,23 +261,24 @@ export default function useSesionJuego(api) {
         setError(mensajeDe(e));
       }
     }
-  }, [api, sesion]);
+  }, [api, limpiar, sesion]);
 
   const descartar = useCallback(async () => {
     setError(null);
     try {
       await api.descartar(sesion.id);
       if (montado.current) {
+        limpiar();
         setFase(FASES.INACTIVA);
-        setPartidas([]);
       }
     } catch (e) {
       if (montado.current) {
         setError(mensajeDe(e));
       }
     }
-  }, [api, sesion]);
+  }, [api, limpiar, sesion]);
 
-  return { fase, sesion, estado, imagen, terminadas, partidas, error, guardado,
+  return { fase, sesion, estado, imagen, terminadas, partidas, guardado,
+    error: AVISOS.has(error) ? null : error, aviso: AVISOS.has(error) ? error : null,
     iniciar, enviarAccion, empezar, finalizar, guardar, descartar };
 }

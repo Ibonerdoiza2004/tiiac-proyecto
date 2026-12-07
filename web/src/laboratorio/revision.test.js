@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contar, eleccionInicial, validarRevision } from './revision.js';
+import { contar, eleccionInicial, nombreSesionPorDefecto, validarRevision } from './revision.js';
 
 const PARTIDAS = [
   { indice: 0, pasos: 10, retorno: 10, semilla: 1 },
@@ -53,5 +53,19 @@ describe('validarRevision', () => {
 
   it.each([['a'], [' mío '], ['x'.repeat(100)]])('el nombre %j vale', (nombre) => {
     expect(validarRevision(PARTIDAS, new Set([0]), nombre).valida).toBe(true);
+  });
+});
+
+describe('nombreSesionPorDefecto', () => {
+  const fecha = new Date(2026, 11, 5, 9, 7);
+  it.each([
+    ['manual', 'CartPole', 'Partidas a mano · CartPole · 05/12 09:07'],
+    ['experto', 'MountainCar', 'Partidas del experto · MountainCar · 05/12 09:07'],
+  ])('%s en %s', (modo, entorno, esperado) => {
+    expect(nombreSesionPorDefecto(modo, entorno, fecha)).toBe(esperado);
+  });
+
+  it('cabe en el máximo de un nombre', () => {
+    expect(nombreSesionPorDefecto('experto', 'HalfCheetah', fecha).length).toBeLessThanOrEqual(100);
   });
 });

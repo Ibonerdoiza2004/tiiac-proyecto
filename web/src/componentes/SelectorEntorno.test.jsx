@@ -19,7 +19,7 @@ describe('SelectorEntorno', () => {
     render(<SelectorEntorno entorno="cartpole" alCambiarEntorno={alCambiarEntorno} bloqueado />);
     const campo = screen.getByRole('combobox', { name: 'Entorno' });
     expect(campo).toBeDisabled();
-    expect(campo).toHaveAttribute('title', 'Termina las ejecuciones en marcha para cambiarlo');
+    expect(campo).toHaveAttribute('title', 'Termina la sesión de juego para cambiarlo');
     await usuario.selectOptions(campo, 'reacher').catch(() => {});
     expect(alCambiarEntorno).not.toHaveBeenCalled();
   });

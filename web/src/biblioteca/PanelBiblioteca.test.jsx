@@ -46,7 +46,7 @@ describe('PanelBiblioteca: modelos', () => {
     expect(api.modelos).toHaveBeenCalledWith('cartpole');
     expect(boton('Modelos (5)')).toHaveAttribute('aria-pressed', 'true');
     expect(boton('Demostraciones (1)')).toHaveAttribute('aria-pressed', 'false');
-    expect(filas()[0]).toEqual(['Experto congelado · CartPole', 'Experto (TRPO)', 'Congelado (E1)',
+    expect(filas()[0]).toEqual(['Experto congelado · CartPole', 'Experto (TRPO)', 'Congelado (experimento)',
       expect.stringMatching(/^01\/11\/2026/), 'Válido']);
     expect(filas().map((f) => f[1])).toEqual(['Experto (TRPO)', 'GAIL', 'BC', 'GAIL', 'BC']);
     expect(screen.getByText('Elige un elemento de la lista para ver su detalle.')).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('PanelBiblioteca: modelos', () => {
   it('filtra por tipo y avisa si no hay ninguno', async () => {
     await montar();
     fireEvent.change(screen.getByRole('combobox', { name: 'Tipo' }), { target: { value: 'gail' } });
-    expect(filas().map((f) => f[0])).toEqual(['GAIL · 1 partidas', 'GAIL · 10 partidas']);
+    expect(filas().map((f) => f[0])).toEqual(['GAIL · 1 partida', 'GAIL · 10 partidas']);
     fireEvent.change(screen.getByRole('combobox', { name: 'Tipo' }), { target: { value: '' } });
     expect(filas()).toHaveLength(5);
   });
@@ -75,7 +75,7 @@ describe('PanelBiblioteca: modelos', () => {
     expect(await screen.findByRole('heading', { name: 'GAIL · 10 partidas' })).toBeInTheDocument();
     expect(api.elemento).toHaveBeenCalledWith('gail-cartpole-10');
     expect(boton('GAIL · 10 partidas')).toHaveAttribute('aria-pressed', 'true');
-    expect(ficha()).toEqual({ Tipo: 'GAIL', Origen: 'Entrega de la E1', Creado: expect.stringMatching(/^01\/11\/2026/),
+    expect(ficha()).toEqual({ Tipo: 'GAIL', Origen: 'Entrega del experimento', Creado: expect.stringMatching(/^01\/11\/2026/),
       'Partidas de entrenamiento': '10', Repetición: '0', Iteraciones: '20' });
     // Los modelos no tienen partidas que listar.
     expect(api.partidas).not.toHaveBeenCalled();
@@ -134,10 +134,10 @@ describe('PanelBiblioteca: modelos', () => {
     const api = simulada();
     api.elemento.mockRejectedValueOnce(new ErrorApi('No existe el elemento', { estado: 404 }));
     await montar(api);
-    fireEvent.click(boton('BC · 1 partidas'));
+    fireEvent.click(boton('BC · 1 partida'));
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el elemento (No existe el elemento).');
     fireEvent.click(boton('Reintentar'));
-    expect(await screen.findByRole('heading', { name: 'BC · 1 partidas' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'BC · 1 partida' })).toBeInTheDocument();
   });
 
   it('una respuesta que llega tarde de otro elemento no se muestra', async () => {
@@ -147,17 +147,17 @@ describe('PanelBiblioteca: modelos', () => {
       responder = resolver;
     }));
     await montar(api);
-    fireEvent.click(boton('BC · 1 partidas'));
-    fireEvent.click(boton('GAIL · 1 partidas'));
-    expect(await screen.findByRole('heading', { name: 'GAIL · 1 partidas' })).toBeInTheDocument();
+    fireEvent.click(boton('BC · 1 partida'));
+    fireEvent.click(boton('GAIL · 1 partida'));
+    expect(await screen.findByRole('heading', { name: 'GAIL · 1 partida' })).toBeInTheDocument();
     await act(async () => responder({ id: 'bc-cartpole-1', tipo: 'bc', nombre: 'BC tardío', detalles: {} }));
     expect(screen.queryByText('BC tardío')).toBeNull();
   });
 
   it('al cambiar de entorno pide las listas de ese entorno y cierra el detalle', async () => {
     const { api, rerender } = await montar();
-    fireEvent.click(boton('BC · 1 partidas'));
-    await screen.findByRole('heading', { name: 'BC · 1 partidas' });
+    fireEvent.click(boton('BC · 1 partida'));
+    await screen.findByRole('heading', { name: 'BC · 1 partida' });
     rerender(<PanelBiblioteca entorno="acrobot" api={api} />);
     expect(await screen.findByRole('button', { name: 'Experto congelado · Acrobot' })).toBeInTheDocument();
     expect(api.modelos).toHaveBeenLastCalledWith('acrobot');

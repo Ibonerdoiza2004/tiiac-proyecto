@@ -60,16 +60,20 @@ describe('formulario', () => {
     const form = formulario('GAIL');
     expect(within(form).getByText('Dura 20 iteraciones.', { exact: false })).toBeInTheDocument();
     // Sin los avanzados, la sección de demostraciones (solo frecuencia_pares) no sale.
-    expect([...form.querySelectorAll('summary code')].map((c) => c.textContent))
+    expect([...form.querySelectorAll('summary [title]')].map((c) => c.title))
       .toEqual(['gail', 'gail.discriminador', 'trpo']);
     expect(within(form).getByText('GAIL', { selector: 'summary span' })).toBeInTheDocument();
     expect(within(form).getByText('Algoritmo del agente (TRPO)', { exact: false })).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('checkbox', { name: /Mostrar los avanzados/ }));
-    expect([...form.querySelectorAll('summary code')].map((c) => c.textContent))
+    expect([...form.querySelectorAll('summary [title]')].map((c) => c.title))
       .toEqual(['gail', 'gail.discriminador', 'trpo', 'demostraciones']);
     expect(within(form).getByLabelText('Iteraciones')).toHaveValue('20');
-    expect(within(form).getByLabelText('Descuento')).toHaveValue('0.995');
-    expect(within(form).getByLabelText('Descuento')).toHaveAccessibleDescription('Cuánto pesan las recompensas futuras (cerca de 1, mucho). gamma');
+    expect(within(form).getByLabelText('Descuento')).toHaveValue('0,995');
+    expect(within(form).getByLabelText('Descuento')).toHaveAccessibleDescription('Cuánto pesan las recompensas futuras (cerca de 1, mucho).');
+    // La clave de configs/ ya no se lee junto a cada nombre: sale al pasar el ratón.
+    expect(within(form).getByText('Descuento')).toHaveAttribute('title', 'gamma');
+    expect(within(form).getByText('GAIL', { selector: 'summary span' })).toHaveAttribute('title', 'gail');
+    expect(form.querySelector('code')).toBeNull();
     expect(within(form).getByRole('checkbox', { name: /experto congelado/ })).not.toBeChecked();
     expect(within(form).getByText('Sin cambios respecto al perfil')).toBeInTheDocument();
     expect(within(form).getByRole('checkbox', { name: /Ver las partidas/ })).not.toBeChecked();
@@ -98,6 +102,20 @@ describe('formulario', () => {
     expect(within(form).getByText(/Dura 13.?000 pasos\./)).toBeInTheDocument();
   });
 
+  it.each([
+    ['20480', '2048', 'Dura 20.480 pasos.'],
+    ['25000000', '2048', 'Dura 25.001.984 pasos.'],
+    ['123457', '1', 'Dura 123.457 pasos.'],
+  ])('«Dura» da los pasos exactos (%s pasos, bloques de %s)', async (pasos, bloque, texto) => {
+    // Regresión: salía con tres cifras significativas (20 480 → «20.500»).
+    const api = simulada();
+    await montar(api, ['experto']);
+    const form = formulario('Experto (TRPO)');
+    escribir(within(form).getByLabelText('Pasos por iteración'), bloque);
+    escribir(within(form).getByLabelText('Pasos de entrenamiento'), pasos);
+    expect(within(form).getByText(texto, { exact: false })).toBeInTheDocument();
+  });
+
   it('BC no tiene vista y el experto no tiene datos', async () => {
     const api = simulada();
     await montar(api);
@@ -119,11 +137,17 @@ describe('formulario', () => {
     const form = formulario('GAIL');
     fireEvent.click(within(form).getByRole('checkbox', { name: /experto congelado/ }));
     escribir(within(form).getByLabelText('Aprendizaje del discriminador'), '0,02');
+    // Regresión: con uno decía «1 cambiados».
+    expect(within(form).getByText('1 valor cambiado respecto al perfil')).toBeInTheDocument();
+    expect(within(form).getByText(/(^| · )1 cambiado$/, { selector: 'summary span' })).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('checkbox', { name: /Mostrar los avanzados/ }));
-    escribir(within(form).getByLabelText('Capas del discriminador'), '64, 64');
+    // Las capas, con sus fichas: la primera a 64, fuera la segunda y una nueva, copia de la última.
+    escribir(within(form).getByLabelText('Capas del discriminador, capa 1'), '64');
+    fireEvent.click(within(form).getByRole('button', { name: 'Quitar la capa 2 de Capas del discriminador' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Añadir una capa a Capas del discriminador' }));
     fireEvent.click(within(form).getByLabelText('Normalizar observaciones'));
-    expect(within(form).getByText('3 cambiados respecto al perfil')).toBeInTheDocument();
-    expect(within(form).getByText('Perfil: 0.01')).toBeInTheDocument();
+    expect(within(form).getByText('3 valores cambiados respecto al perfil')).toBeInTheDocument();
+    expect(within(form).getByText('Perfil: 0,01')).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('checkbox', { name: /Ver las partidas/ }));
     fireEvent.click(within(form).getByRole('checkbox', { name: /W&B/ }));
     await pulsar(boton('Entrenar GAIL'));
@@ -187,15 +211,15 @@ describe('formulario', () => {
     await montar(api);
     const form = formulario('GAIL');
     const avanzados = within(form).getByRole('checkbox', { name: /Mostrar los avanzados \(\d+\)/ });
-    expect(within(form).queryByLabelText('Recompensa')).not.toBeInTheDocument();
-    expect(within(form).getAllByText(/\+\d+ avanzados/, { selector: 'summary span' }).length).toBeGreaterThan(0);
+    expect(within(form).queryByRole('radiogroup', { name: 'Recompensa' })).not.toBeInTheDocument();
+    expect(within(form).getAllByText(/\d+ avanzados? ocultos?/, { selector: 'summary span' }).length).toBeGreaterThan(0);
     fireEvent.click(avanzados);
-    expect(within(form).getByLabelText('Recompensa')).toBeInTheDocument();
-    fireEvent.change(within(form).getByLabelText('Recompensa'), { target: { value: 'log_d' } });
+    expect(within(form).getByRole('radiogroup', { name: 'Recompensa' })).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('radio', { name: 'log_d' }));
     escribir(within(form).getByLabelText('Pasadas del crítico'), 'x');
     fireEvent.click(avanzados);
     // Al ocultarlos siguen a la vista el cambiado y el que no vale.
-    expect(within(form).getByLabelText('Recompensa')).toHaveValue('log_d');
+    expect(within(form).getByRole('radio', { name: 'log_d' })).toBeChecked();
     expect(within(form).getByLabelText('Pasadas del crítico')).toHaveValue('x');
     expect(within(form).queryByLabelText('Lote del crítico')).not.toBeInTheDocument();
     escribir(within(form).getByLabelText('Pasadas del crítico'), '');
@@ -209,7 +233,7 @@ describe('formulario', () => {
     await montar(api, ['experto']);
     const campo = within(formulario('Experto (TRPO)')).getByLabelText('Puntuación objetivo');
     expect(campo).toHaveValue('500');
-    expect(campo).toHaveAccessibleDescription('Para antes si llega a esta puntuación media. retorno_objetivo');
+    expect(campo).toHaveAccessibleDescription('Para antes si llega a esta puntuación media.');
   });
 
   it('la primera sección empieza abierta y las demás se abren a mano', async () => {
@@ -238,7 +262,7 @@ describe('formulario', () => {
     expect(discriminador.open).toBe(false);
     await pulsar(boton('Entrenar GAIL'));
     expect(discriminador.open).toBe(true);
-    expect(within(discriminador).getByText('Escribe un número, como 0.01 o 1e-3.')).toBeVisible();
+    expect(within(discriminador).getByText('Escribe un número, como 0,01 o 1e-3.')).toBeVisible();
   });
 
   it('al cambiar de método el formulario empieza con la primera sección del nuevo', async () => {
@@ -271,7 +295,7 @@ describe('formulario', () => {
     expect(api.crear).not.toHaveBeenCalled();
     expect(screen.getByText('Elige al menos un conjunto de demostraciones.')).toBeInTheDocument();
     expect(screen.getByText('Tiene que ser como mínimo 1.')).toBeInTheDocument();
-    expect(screen.getByText('Escribe un número, como 0.01 o 1e-3.')).toBeInTheDocument();
+    expect(screen.getByText('Escribe un número, como 0,01 o 1e-3.')).toBeInTheDocument();
     expect(screen.getByLabelText('Descuento')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('alert')).toHaveTextContent('Hay valores que no son válidos');
   });
@@ -336,7 +360,7 @@ describe('cantidad de partidas de train', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /experto congelado/ }));
     await avanzar(0);
     expect(screen.getByText(/Este conjunto tiene 10 de train/)).toBeInTheDocument();
-    const lista = screen.getByText('Partidas de train en su orden, con su retorno').closest('details');
+    const lista = screen.getByText('Partidas de train en su orden, con su puntuación').closest('details');
     expect(within(lista).getAllByRole('listitem')).toHaveLength(10);
     expect(within(lista).getAllByText(/se usa/)).toHaveLength(10);
     escribir(screen.getByLabelText('Partidas de train'), '3');
@@ -366,7 +390,7 @@ describe('cantidad de partidas de train', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /tres/ }));
     await avanzar(0);
     expect(screen.queryByText(/Este conjunto tiene/)).toBeNull();
-    expect(screen.getByText(/se reparten en train y validación al entrenar/)).toBeInTheDocument();
+    expect(screen.getByText(/Se reparten en train y validación al entrenar/)).toBeInTheDocument();
     escribir(screen.getByLabelText('Partidas de train'), '11');
     await pulsar(boton('Entrenar GAIL'));
     // No hay máximo en la interfaz: lo comprueba el servidor (aquí, 10 de train).
@@ -386,7 +410,7 @@ describe('cantidad de partidas de train', () => {
     await montar(doble.api);
     fireEvent.click(screen.getByRole('checkbox', { name: /Demos/ }));
     await avanzar(0);
-    expect(screen.getByText(/se reparten en train y validación al entrenar/)).toBeInTheDocument();
+    expect(screen.getByText(/Se reparten en train y validación al entrenar/)).toBeInTheDocument();
     escribir(screen.getByLabelText('Partidas de train'), '50');
     await pulsar(boton('Entrenar GAIL'));
     expect(doble.http.enviar.mock.calls[0][1]).toMatchObject({ cantidad: 50 });
@@ -471,6 +495,24 @@ describe('en marcha', () => {
     expect(boton('BC')).toBeEnabled();
   });
 
+  it('el tiempo transcurrido corre también en pausa y se para al terminar', async () => {
+    const api = simulada();
+    const transcurrido = () => screen.getByTitle('Desde que empezó, con las pausas');
+    await empezarGail(api);
+    await avanzar(INTERVALO_SIMULADO_MS * 5);
+    expect(transcurrido()).toHaveTextContent('· 1 s');
+    await pulsar(boton('Pausar'));
+    await avanzar(64_000);
+    expect(transcurrido()).toHaveTextContent('· 1 min 5 s');
+    await pulsar(boton('Reanudar'));
+    await avanzar(INTERVALO_SIMULADO_MS * 20);
+    expect(screen.getByText(/Modelo guardado en la biblioteca/)).toBeInTheDocument();
+    const final = transcurrido().textContent;
+    expect(final).toMatch(/^ · 1 min [89] s$/);
+    await avanzar(3_600_000);
+    expect(transcurrido().textContent).toBe(final);
+  });
+
   it('finalizar guarda el modelo marcado como incompleto', async () => {
     const api = simulada();
     await empezarGail(api);
@@ -495,7 +537,7 @@ describe('en marcha', () => {
     await pulsar(boton('Cancelar'));
     await pulsar(boton('Sí, cancelar'));
     expect(screen.getByRole('status')).toHaveTextContent('Cancelado');
-    expect(screen.getByRole('alert')).toHaveTextContent('Entrenamiento cancelado: no se ha guardado nada.');
+    expect(document.querySelector('.aviso')).toHaveTextContent('Entrenamiento cancelado: no se ha guardado nada.');
     expect(ocupado).toHaveBeenLastCalledWith(false);
     expect(almacen.modelos).toEqual([]);
   });
@@ -594,6 +636,39 @@ describe('entrenamientos cortados', () => {
     expect(boton('Descartar')).toBeEnabled();
   });
 
+  describe('plegados', () => {
+    const varios = (n) => Array.from({ length: n }, (_, i) => cortado({ id: `cor-${i}`, actualizado: 1_764_000_000 + i,
+      argumentos: { ...cortado().argumentos, nombre: `GAIL ${i}`, en_curso: `cor-${i}` } }));
+    const nombres = () => [...document.querySelectorAll('.cortados-lista strong')].map((s) => s.textContent);
+
+    it('se ven los tres últimos y «Ver todos» despliega el resto', async () => {
+      const almacen = crearAlmacen();
+      almacen.cortados.push(...varios(5));
+      await montar(simulada({ almacen }));
+      expect(nombres()).toEqual(['GAIL 4', 'GAIL 3', 'GAIL 2']);
+      const desplegar = boton('Ver todos (5)');
+      expect(desplegar).toHaveAttribute('aria-expanded', 'false');
+      await pulsar(desplegar);
+      expect(nombres()).toEqual(['GAIL 4', 'GAIL 3', 'GAIL 2', 'GAIL 1', 'GAIL 0']);
+      expect(boton('Ver solo los últimos')).toHaveAttribute('aria-expanded', 'true');
+      // Descartar uno con la lista desplegada la deja desplegada y con la cuenta al día.
+      await pulsar(within(screen.getByText('GAIL 0').closest('li')).getByRole('button', { name: 'Descartar' }));
+      await pulsar(boton('Sí, descartar'));
+      expect(nombres()).toEqual(['GAIL 4', 'GAIL 3', 'GAIL 2', 'GAIL 1']);
+      await pulsar(boton('Ver solo los últimos'));
+      expect(nombres()).toEqual(['GAIL 4', 'GAIL 3', 'GAIL 2']);
+      expect(boton('Ver todos (4)')).toBeInTheDocument();
+    });
+
+    it('con tres o menos no hay botón', async () => {
+      const almacen = crearAlmacen();
+      almacen.cortados.push(...varios(3));
+      await montar(simulada({ almacen }));
+      expect(nombres()).toEqual(['GAIL 2', 'GAIL 1', 'GAIL 0']);
+      expect(screen.queryByRole('button', { name: /Ver todos|Ver solo/ })).toBeNull();
+    });
+  });
+
   it('un error al descartar se muestra', async () => {
     const almacen = crearAlmacen();
     almacen.cortados.push(cortado());
@@ -611,15 +686,18 @@ describe('protocolo de trabajos', () => {
   const TRABAJO = trabajoDePrueba('e1', 'entrenamiento', { entorno: 'cartpole', metodo: 'gail', nombre: 'GAIL 1',
     vista: false });
 
-  async function enMarcha() {
+  async function enMarcha(trabajo = TRABAJO) {
     const doble = apiEntrenamientoConSocket();
     const ocupado = await montar(doble.api);
+    if (trabajo.argumentos.metodo === 'bc') {
+      await pulsar(boton('BC'));
+    }
     fireEvent.click(screen.getByRole('checkbox', { name: /Demos/ }));
-    await pulsar(boton('Entrenar GAIL'));
+    await pulsar(boton(trabajo.argumentos.metodo === 'bc' ? 'Entrenar BC' : 'Entrenar GAIL'));
     const socket = doble.sockets[0];
     act(() => {
       socket.abrir();
-      socket.recibir(mensajes.estado(TRABAJO, 'en_marcha'));
+      socket.recibir(mensajes.estado(trabajo, 'en_marcha'));
       socket.recibir(mensajes.historial());
     });
     return { ...doble, socket, ocupado };
@@ -648,6 +726,15 @@ describe('protocolo de trabajos', () => {
     expect(screen.queryByRole('combobox', { name: 'Medida' })).toBeNull();
   });
 
+  it('el tiempo cuenta desde que arrancó en el servidor y no sale en cola', async () => {
+    vi.setSystemTime(66_000);
+    const { socket } = await enMarcha();
+    // trabajoDePrueba arrancó en el segundo 1.
+    expect(screen.getByTitle('Desde que empezó, con las pausas')).toHaveTextContent('· 1 min 5 s');
+    act(() => socket.recibir(mensajes.estado(TRABAJO, 'en_cola', { iniciado: null })));
+    expect(screen.queryByTitle('Desde que empezó, con las pausas')).toBeNull();
+  });
+
   it('en cola lo dice y no deja pausar ni finalizar', async () => {
     const { socket } = await enMarcha();
     act(() => socket.recibir(mensajes.estado(TRABAJO, 'en_cola')));
@@ -670,6 +757,36 @@ describe('protocolo de trabajos', () => {
     await pulsar(boton('Sí, cancelar'));
     expect(socket.enviados).toEqual([{ tipo: 'pausar' }, { tipo: 'reanudar' }, { tipo: 'vista', activa: true },
       { tipo: 'cancelar' }]);
+  });
+
+  describe('BC que para por paciencia', () => {
+    // El doble da la misma duración a todos los métodos: 20.
+    const TOTAL_DOBLE = 20;
+    const BC = trabajoDePrueba('e1', 'entrenamiento', { entorno: 'cartpole', metodo: 'bc', nombre: 'BC 1',
+      vista: false });
+    const terminar = (socket, incompleto, resumen) => act(() => {
+      socket.recibir(mensajes.estado(BC, 'terminado', { resultado: { modelo: { id: 'm1', nombre: 'BC 1', incompleto },
+        semilla: 0, resumen } }));
+      socket.caer(1000);
+    });
+
+    it('dice en qué época paró y cuál se queda', async () => {
+      // Regresión: la barra se quedaba en «53 / 500 épocas · 11 %» sin decir por qué.
+      const { socket } = await enMarcha(BC);
+      terminar(socket, false, { epocas: 2, mejor_epoca: 1 });
+      expect(screen.getByText(/Paró en la época 2 de 20 porque la validación dejó de mejorar; se queda la mejor, la 1\./))
+        .toBeInTheDocument();
+    });
+
+    it.each([
+      ['al acabar todas las épocas', false, (total) => ({ epocas: total, mejor_epoca: total })],
+      ['al finalizar a mano', true, () => ({ epocas: 2, mejor_epoca: 1 })],
+    ])('no lo dice %s', async (_caso, incompleto, resumen) => {
+      const { socket } = await enMarcha(BC);
+      terminar(socket, incompleto, resumen(TOTAL_DOBLE));
+      expect(screen.getByText(/Modelo guardado en la biblioteca/)).toBeInTheDocument();
+      expect(screen.queryByText(/Paró en la época/)).toBeNull();
+    });
   });
 
   it('el resultado llega en el último estado y el cierre normal no es una desconexión', async () => {
@@ -755,7 +872,7 @@ describe('protocolo de trabajos', () => {
       const socket = doble.sockets[0];
       act(() => socket.recibir(mensajes.estado(TRABAJO, 'en_marcha')));
       await pulsar(boton(orden));
-      expect(screen.getByRole('alert')).toHaveTextContent('Todavía se está conectando');
+      expect(document.querySelector('.aviso')).toHaveTextContent('Todavía se está conectando');
       expect(ocupado).toHaveBeenLastCalledWith(true);
       expect(socket.enviados).toEqual([]);
     });

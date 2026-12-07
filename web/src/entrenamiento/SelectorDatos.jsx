@@ -53,9 +53,9 @@ export default function SelectorDatos({ lista, error, elegidos, alCambiar, alAct
       ) : null}
       <div className="datos-pie">
         <span className="apagado">
-          {contar(elegidos.size, 'elegido', 'elegidos')}. Los pares repetidos se cuentan una vez.
+          {contar(elegidos.size, 'elegido', 'elegidos')}
         </span>
-        <button type="button" onClick={alActualizar}>Actualizar lista</button>
+        <button type="button" className="actualizar" onClick={alActualizar}>Actualizar lista</button>
       </div>
       {aviso ? <p className="error" id={idAviso}>{aviso}</p> : null}
     </fieldset>

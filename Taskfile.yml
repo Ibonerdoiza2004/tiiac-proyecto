@@ -38,9 +38,10 @@ tasks:
 
   e1:
     desc: "E1 entera con el experto y los datos congelados que ya estén en local"
+    # WANDB va antes que OPCIONES, que la usa: go-task resuelve las variables en orden.
     vars: &wandb_por_defecto
       WANDB: '{{.WANDB | default "1"}}'
-      OPCIONES: '{{if eq .WANDB "0"}} --sin-wandb{{end}}{{if .GRUPO}} --grupo {{.GRUPO}}{{end}}'
+      OPCIONES: &opciones '{{if eq .WANDB "0"}} --sin-wandb{{end}}{{if .GRUPO}} --grupo {{.GRUPO}}{{end}}'
     cmds:
       - "{{.PYTHON}} run.py --entorno {{.ENTORNO}}{{.OPCIONES}}"
 
@@ -54,7 +55,7 @@ tasks:
     desc: "E1 entera sin W&B, con experto y datos propios (los genera si no existen)"
     vars: &sin_wandb_por_defecto
       WANDB: '{{.WANDB | default "0"}}'
-      OPCIONES: '{{if eq .WANDB "0"}} --sin-wandb{{end}}{{if .GRUPO}} --grupo {{.GRUPO}}{{end}}'
+      OPCIONES: *opciones
     cmds:
       - "{{.PYTHON}} run.py --entorno {{.ENTORNO}} --datos-propios{{.OPCIONES}}"
 

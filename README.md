@@ -168,10 +168,11 @@ El checker ya ejecuta el smoke; el último comando sirve para verlo por separado
 
 Algunos tests dibujan Reacher y HalfCheetah. Sin pantalla (como en el CI o por SSH),
 `tests/conftest.py` hace que MuJoCo dibuje con EGL de Mesa, que necesita estos paquetes
-del sistema:
+del sistema; `fonts-dejavu-core` es la letra de los nombres del mosaico de Comparar (sin
+ella, salen sin tildes):
 
 ```bash
-sudo apt install libegl1 libegl-mesa0 libgl1-mesa-dri
+sudo apt install libegl1 libegl-mesa0 libgl1-mesa-dri fonts-dejavu-core
 ```
 
 ### 3. Iniciar sesión en W&B
@@ -453,6 +454,17 @@ La ejecución de 7 min 13 s es el grupo `entrega-e1` de W&B (run de comparación
 `r6oajx1r`). El *Runtime* que muestra W&B en una fila agrupada resume los runs
 del grupo y no equivale al tiempo de la ejecución.
 
+**Por qué no hay medición en una T4 de Colab.** La regla 5/20 pide el entrenamiento
+completo en menos de 20 minutos en una T4, pero este modelo no usa la GPU: TRPO se crea y
+se carga con `device="cpu"` (`src/training/trpo.py` y `gail.py`), y BC y el discriminador
+son perceptrones pequeños (2 × 100 por defecto) que no se mueven a CUDA. El tiempo se va en simular
+los entornos de Gymnasium y en llamadas pequeñas a la red, que van en CPU. Por eso la
+medición de referencia es la de CPU de la tabla: el experimento completo de CartPole
+tarda 7 min 13 s, por debajo de los 20 minutos. No se ha medido en Colab. Como cada
+entrenamiento usa un proceso de un hilo y `experimento.procesos` reparte los
+entrenamientos, en una máquina con menos núcleos el tiempo crecería y habría que bajar
+`experimento.procesos` a sus núcleos físicos.
+
 ## Decisiones donde el paper no especifica
 
 | Ambigüedad o diferencia | Qué decidimos | Por qué |
@@ -611,7 +623,7 @@ común a cualquier trabajo.
 | Al conectar | `{"tipo": "estado", "trabajo"}`, `{"tipo": "historial", "progreso": [...], "eventos": [...]}` con todo lo anterior (en una sesión de jugar, que manda un progreso por paso, solo el último progreso; sus partidas van en los eventos) y la última imagen |
 | En directo | `{"tipo": "progreso", "medidas"}`, imágenes JPEG en binario (si el navegador va lento, solo la última), `{"tipo": "estado", "trabajo"}` y los eventos propios de cada funcionalidad, como `{"tipo": "partida_terminada", "partida"}` |
 | Al terminar | El último estado, con el resultado, y cierre normal (1000); 4404 si el trabajo no existe |
-| Del navegador | Texto JSON: `pausar`, `reanudar` y `cancelar` en cualquier trabajo; `accion`, `empezar` y `finalizar` en una sesión; `vista` y `finalizar` en un entrenamiento o una comparación (`finalizar` en pausa reanuda para poder terminar). Lo que no vale, también un mensaje binario, recibe `{"tipo": "error", "mensaje"}` |
+| Del navegador | Texto JSON: `pausar`, `reanudar` y `cancelar` en cualquier trabajo; `accion`, `empezar` y `finalizar` en una sesión; `vista` y `finalizar` en un entrenamiento o una comparación, y además `velocidad` (`{"tipo": "velocidad", "factor": 0.5 \| 1 \| 2}`, por defecto 1) en una comparación (`finalizar` en pausa reanuda para poder terminar). Lo que no vale, también un mensaje binario, recibe `{"tipo": "error", "mensaje"}` |
 
 Cerrar la conexión no para un entrenamiento, que admite reconectarse sin perder ni repetir
 progreso; una sesión de jugar, en cambio, se descarta al cerrarse la última pestaña que
@@ -619,7 +631,10 @@ la seguía.
 
 Los `argumentos` de un trabajo son los públicos que fija la ruta que lo crea (la petición
 con los valores por defecto ya puestos), no los del trabajador, que llevan rutas internas
-del servidor y no salen de él.
+del servidor y no salen de él. Tampoco el `error` de un trabajo fallido: las rutas de la
+biblioteca, de `configs/` y del proyecto salen como `<biblioteca>`, `<configs>` y
+`<proyecto>`, y el texto completo queda en el registro del servidor (la salida de errores
+de `python -m src.app`, o `task logs` en Docker).
 
 Al pedir un entrenamiento, la API comprueba los ajustes con las mismas reglas que los
 entrenadores (`src/utils/reglas_config.py`), también las que combinan campos, y que el
@@ -634,9 +649,13 @@ se indique en la petición.
 La vista en directo de un entrenamiento dibuja una de sus partidas mientras entrena
 (`src/training/vista.py`), como mucho a las imágenes por segundo del entorno
 (`render_fps`); si el entrenamiento va más rápido, se salta imágenes. Cada imagen va en
-JPEG con la calidad de `vista.calidad_jpeg` en `configs/dashboard.yaml`. Dibujar no
-cambia el entrenamiento: con la vista encendida, apagada o cambiando en marcha salen los
-mismos pesos.
+JPEG con la calidad de `vista.calidad_jpeg` en `configs/dashboard.yaml`. En HalfCheetah y
+Reacher, `vista.imagen` fija también el tamaño (720 × 480, la proporción del panel) y la
+cámara: la de HalfCheetah sigue al torso con el cuerpo entero a la vista y la de Reacher
+mira desde arriba; los demás entornos dibujan con los de Gymnasium. Lo mismo vale para
+las sesiones y las comparaciones. Dibujar no cambia el entrenamiento: con la vista
+encendida, apagada o cambiando en marcha, o con otro tamaño o cámara, salen los mismos
+pesos.
 
 Los entrenamientos del dashboard los hacen los trabajadores de
 `src/training/trabajadores.py`, que el gestor ejecuta en un proceso propio con las
@@ -680,9 +699,14 @@ semilla, derivada de `evaluacion.semilla`, la misma para todos los modelos, y en
 esas partidas. Por defecto juega `evaluacion.episodios` partidas por modelo. Todos los
 modelos juegan la partida i antes de la i + 1, y cada partida manda un progreso
 `{"modelo", "partida", "retorno", "pasos"}` (el agente aleatorio es `aleatorio`). Con
-la vista encendida, las partidas van a velocidad real (las imágenes por segundo del
-entorno); apagada, a toda velocidad. `finalizar` corta la partida en curso, y el
-resultado, `{"partidas", "semilla", "incompleta", "modelos": [{"id", "retornos"}]}`, se
+la vista encendida, todos los modelos se ven a la vez en un mosaico (una casilla de
+`vista.mosaico`, 360 × 240, por modelo, con su nombre y «Terminada» cuando acaba su
+partida): cada ronda se juega a toda velocidad guardando sus imágenes y se enseña a las
+imágenes por segundo del entorno por la velocidad elegida (orden `velocidad`: ×0,5, ×1 o
+×2), mientras se juega la siguiente; los progresos de una ronda salen al acabar de
+enseñarla. Apagada, se juega a toda velocidad y cada progreso sale al momento; los
+retornos son los mismos con la vista o sin ella. `finalizar` corta la partida en curso
+(las rondas ya jugadas que faltaban por enseñar cuentan), y el resultado, `{"partidas", "semilla", "incompleta", "modelos": [{"id", "retornos"}]}`, se
 queda solo con las rondas que jugaron todos. No se guarda nada fuera del trabajo.
 
 Las sesiones de «Jugar tú» y «Ver agente» las juega `tarea_jugar`, en el mismo módulo;
@@ -778,8 +802,11 @@ defecto, la de las demostraciones), con contadores de partidas y pares y la revi
 qué partidas guardar, enteras (salir de la página con partidas por revisar pide
 confirmación y descarta la sesión en el servidor); «Entrenar experto» y «Entrenar e
 imitar» (GAIL y BC): formulario con todos los hiperparámetros del perfil, con el nombre,
-la ayuda y el título de sección de `dashboard.yaml` y los avanzados ocultos hasta pedirlos
-(salvo los cambiados o con error), nombre del modelo, semilla y grupo de W&B opcionales,
+la ayuda y el título de sección de `dashboard.yaml`, un control para cada tipo
+(interruptor en los sí/no, botones en las opciones, deslizador en los reales de 0 a 1,
+×½ y ×2 en los números positivos, una ficha por capa de la red y una caja de texto en los
+que pueden ser negativos) y los avanzados ocultos hasta pedirlos (salvo los cambiados o
+con error), nombre del modelo, semilla y grupo de W&B opcionales,
 elección de demostraciones y de cuántas partidas de train usar (con el retorno y el orden
 de train de cada una), curvas en directo, vista de las partidas (experto y GAIL), pausar,
 reanudar, finalizar (guarda lo entrenado) y cancelar (con confirmación), reconexión si se
@@ -787,7 +814,8 @@ pierde la conexión, una lista de los entrenamientos que siguen en el servidor p
 volver a verlos (tras perder la conexión, cambiar de entorno o recargar la página) y otra
 de entrenamientos cortados para reanudarlos o descartarlos. En Comparar: elegir modelos de la biblioteca (y el agente aleatorio como
 referencia) y cuántas partidas (por defecto, las de la evaluación de la E1, con su
-semilla), verlas jugar si se quiere, pausar, reanudar, finalizar con lo jugado o cancelar,
+semilla), verlas jugar si se quiere (todos los modelos a la vez en un mosaico, a ×0,5, ×1
+o ×2), pausar, reanudar, finalizar con lo jugado o cancelar,
 y resultados en directo (media ± desviación, última partida, puntuación de cada partida e
 historial de entrenamiento de cada modelo); las comparaciones anteriores se vuelven a abrir
 desde la lista. En la Biblioteca: modelos y demostraciones del entorno (con filtro por

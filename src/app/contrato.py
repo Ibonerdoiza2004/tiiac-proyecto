@@ -18,17 +18,19 @@ Mensajes del servidor por el WebSocket, todos con ``tipo``: ``estado``,
 ``historial``, ``progreso``, ``error``, imágenes en binario y los eventos propios de
 cada funcionalidad (``partida_terminada`` en las sesiones). Mensajes del navegador:
 ``pausar``, ``reanudar``, ``cancelar`` y las órdenes de cada tipo de trabajo
-(ORDENES_POR_TIPO).
+(ORDENES_POR_TIPO), como ``velocidad`` en las comparaciones.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator,
+                      model_validator)
 
 from src.app.trabajos import EstadoTrabajo
 from src.utils.configuracion import TipoEntorno
+from src.utils.reglas_config import VELOCIDADES
 
 MetodoEntrenamiento = Literal["experto", "bc", "gail"]
 ModoSesion = Literal["manual", "experto"]
@@ -202,10 +204,30 @@ class OrdenEmpezar(_Estricto):
 
 
 class OrdenVista(_Estricto):
-    """Entrenamiento: enciende o apaga el dibujo de las partidas."""
+    """Entrenamiento y comparación: enciende o apaga el dibujo de las partidas."""
 
     tipo: Literal["vista"]
     activa: Booleano
+
+
+class OrdenVelocidad(_Estricto):
+    """Comparación: velocidad a la que se enseñan las partidas con la vista, como factor
+    de los render_fps del entorno (uno de VELOCIDADES). Se puede cambiar en marcha."""
+
+    tipo: Literal["velocidad"]
+    factor: Annotated[float, Field(strict=True)]
+
+    @field_validator("factor")
+    @classmethod
+    def _factor_admitido(cls, factor: float) -> float:
+        if factor not in VELOCIDADES:
+            raise ValueError(f"tiene que ser uno de {', '.join(map(_cifra, VELOCIDADES))}")
+        return factor
+
+
+def _cifra(valor: float) -> str:
+    """Número sin «.0» si es entero (1.0 → «1»)."""
+    return str(int(valor)) if float(valor).is_integer() else str(valor)
 
 
 class OrdenFinalizar(_Estricto):
@@ -222,7 +244,7 @@ CONTROLES = ("pausar", "reanudar", "cancelar")
 ORDENES_POR_TIPO: dict[str, tuple[type[BaseModel], ...]] = {
     "sesion": (OrdenAccion, OrdenEmpezar, OrdenFinalizar),
     "entrenamiento": (OrdenVista, OrdenFinalizar),
-    "comparacion": (OrdenVista, OrdenFinalizar),
+    "comparacion": (OrdenVista, OrdenVelocidad, OrdenFinalizar),
 }
 # Órdenes que reanudan el trabajo si está en pausa: un trabajo detenido no puede
 # terminar, y se quedaría en pausa ocupando su hueco.

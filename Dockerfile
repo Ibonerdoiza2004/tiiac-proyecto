@@ -6,6 +6,10 @@
 #
 # La biblioteca vive en un volumen (compose.yaml) y la clave de W&B llega como variable
 # de entorno desde .env; ninguna de las dos entra en la imagen (.dockerignore).
+#
+# /web y /app son rutas dentro del contenedor, no de ningún equipo: Docker exige rutas
+# absolutas en WORKDIR. El proyecto sigue usando rutas relativas a /app (configs/,
+# biblioteca/...), como en local.
 
 # ---- 1. Frontend: web/dist ----
 FROM node:26.13.0-trixie-slim AS frontend
@@ -33,10 +37,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OPENBLAS_NUM_THREADS=1
 
 # EGL de Mesa para MuJoCo, como en el CI; libopengl0 es la biblioteca de OpenGL que
-# PyOpenGL carga junto a EGL (el runner del CI ya la trae instalada).
+# PyOpenGL carga junto a EGL (el runner del CI ya la trae instalada). DejaVu Sans, para
+# los nombres con tildes del mosaico de Comparar (la letra de Pillow solo tiene ASCII).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        libegl1 libegl-mesa0 libgl1-mesa-dri libopengl0 \
+        libegl1 libegl-mesa0 libgl1-mesa-dri libopengl0 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -52,7 +57,9 @@ RUN version=$(sed -n 's/^torch==\([^ ]*\)$/\1/p' requirements.txt) \
     && pip install --no-cache-dir -r requirements.txt
 
 # Usuario sin privilegios, dueño de /app (W&B escribe ahí su carpeta wandb/) y de la
-# biblioteca: el volumen nuevo hereda el dueño de la carpeta en la que se monta.
+# biblioteca: el volumen nuevo hereda el dueño de la carpeta en la que se monta. El uid
+# 1000 es el del primer usuario normal en Linux, así que lo que se copie del volumen al
+# equipo suele quedar a nombre de quien lo usa y no de root.
 RUN useradd --create-home --uid 1000 tiiac \
     && chown tiiac:tiiac /app \
     && install -d -o tiiac -g tiiac biblioteca

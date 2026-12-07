@@ -86,7 +86,7 @@ def _sin_esperas(monkeypatch) -> None:
 def _sesion(raiz: Path, **cambios) -> dict:
     """Argumentos de una sesión a mano de CartPole."""
     argumentos = {"ruta_config": str(CONFIG), "biblioteca": str(raiz), "calidad_jpeg": 80,
-                  "entorno": "cartpole", "modo": "manual", "partidas": None,
+                  "imagen": None, "entorno": "cartpole", "modo": "manual", "partidas": None,
                   "experto": None, "semilla": SEMILLA, "vista": True,
                   "sesion": uuid.uuid4().hex, "accion_sin_tecla": None}
     argumentos.update(cambios)
@@ -157,6 +157,7 @@ def test_argumentos_validos(tmp_path):
     ({"sesion": "../fuera"}, "No es el id de una sesión"),
     ({"sesion": None}, "No es el id de una sesión"),
     ({"calidad_jpeg": 0}, "calidad"),
+    ({"imagen": {"ancho": 720, "alto": 480, "camara": {"fovy": 45}}}, "imagen: camara"),
     ({"ruta_config": ""}, "ruta_config"), ({"biblioteca": 3}, "biblioteca"),
     ({"entorno": " "}, "entorno"),
 ])
@@ -611,3 +612,18 @@ def test_con_el_gestor_un_experto_que_no_existe_deja_la_sesion_fallida(gestor, t
                            interactivo=True)
     final = gestor.esperar(trabajo["id"], LIMITE)
     assert final["estado"] == "fallido" and "no está en la biblioteca" in final["error"]
+
+
+def test_la_sesion_crea_el_entorno_con_la_imagen(tmp_path, monkeypatch):
+    """La imagen de los argumentos llega al entorno que dibuja la sesión."""
+    recibidas = []
+
+    def espia(cfg, semilla, render_mode=None, imagen=None):
+        recibidas.append((render_mode, imagen))
+        raise RuntimeError("parado")
+
+    monkeypatch.setattr(trabajadores, "crear_entorno", espia)
+    imagen = {"ancho": 96, "alto": 64, "camara": {}}
+    with pytest.raises(RuntimeError, match="parado"):
+        tarea_jugar(_sesion(tmp_path, imagen=imagen), CanalFalso())
+    assert recibidas == [("rgb_array", imagen)]

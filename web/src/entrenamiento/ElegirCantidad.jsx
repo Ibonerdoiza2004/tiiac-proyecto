@@ -61,10 +61,10 @@ export default function ElegirCantidad({ api, elegidos, valor, alCambiar, error,
           aria-describedby={`${id}-ayuda`} onChange={(e) => alCambiar(e.target.value)} />
       </label>
       <p className="nota" id={`${id}-ayuda`}>
-        Vacío: todas. Con N se entrena con las N primeras partidas de train, como en la E1.
+        Se usan las N primeras partidas de train.
         {unico && maximo ? ` Este conjunto tiene ${maximo} de train.` : ''}
         {elegidos.length > 1 || (elegidos.length === 1 && !unico) || (unico && datos && !maximo)
-          ? ' Estas demostraciones se reparten en train y validación al entrenar; si pides más de las que salen, el servidor lo avisa.'
+          ? ' Se reparten en train y validación al entrenar.'
           : ''}
       </p>
       {aviso ? <p className="error" role="alert">{aviso}</p> : null}
@@ -73,7 +73,7 @@ export default function ElegirCantidad({ api, elegidos, valor, alCambiar, error,
       ) : null}
       {deTrain.length ? (
         <details className="cantidad-partidas">
-          <summary>Partidas de train en su orden, con su retorno</summary>
+          <summary>Partidas de train en su orden, con su puntuación</summary>
           <ol>
             {deTrain.map((p) => (
               <li key={p.id_episodio} className={p.orden_train < usadas ? 'usada' : undefined}>
