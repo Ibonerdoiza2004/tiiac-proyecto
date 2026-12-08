@@ -278,7 +278,12 @@ h2 {
   margin-inline: auto;
 }
 
+/* La imagen ocupa la escena entera y se encaja sin recortar, con bandas negras si no es 3:2
+   (Acrobot es cuadrado). Como elemento de la rejilla, su altura no tomaba la de la escena,
+   que sale de aspect-ratio: ocupaba todo el ancho y se cortaba por abajo. */
 .escena img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -286,6 +291,12 @@ h2 {
 
 /* Etiquetas discretas sobre la imagen, sin borde para tapar lo menos posible; el fondo
    translúcido, como el del aviso de abajo, las deja leer también sobre una imagen clara. */
+.escena-etiqueta,
+.escena-estado,
+.escena-aviso {
+  z-index: 1;
+}
+
 .escena-etiqueta,
 .escena-estado {
   position: absolute;
